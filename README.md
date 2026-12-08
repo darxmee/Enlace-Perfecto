@@ -20,8 +20,18 @@ flowchart LR
     B -->|6. Guarda orden y estado| D[(Base de datos ligera)]
     D -->|7. Actualiza en tiempo real| E[Tablero Web Emprendedor]
 ```
+Flujo completo:
+
+El cliente arma su carrito en el catálogo y lo envía. A tu webhook llega un mensaje con type: "order" y una lista product_items con product_retailer_id, quantity, item_price y currency.
+Calcula el total con tus propios precios (no confíes en el precio del mensaje) y manda un resumen con botones interactivos "Confirmar / Cancelar".
+Al confirmar, creas la orden PENDIENTE y llamas a pey para generar el cobro CoDi.
+Envías el QR por WhatsApp como mensaje de imagen. Esto es posible porque el cliente te escribió primero y estás dentro de la ventana de 24 h, donde puedes mandar mensajes libres sin plantilla.
+Llega el webhook de pey, validas firma, monto y estado, y marcas la orden como PAGADO.
+Mandas por WhatsApp "Pago recibido, tu pedido está en preparación".
 
 
 alcance de la demo
+
 **##seguridad y anti-fraude**
+
 como probarlo/instalarlo
