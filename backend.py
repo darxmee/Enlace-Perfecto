@@ -1,101 +1,178 @@
-#  CÓMO LEER ESTE ARCHIVO (va de arriba hacia abajo):
-#    1. CONFIGURACIÓN      -> lee tus claves del archivo .env
-#    2. CATÁLOGO Y MEMORIA -> tus productos con precios y dónde guardamos los pedidos
-#    3. WHATSAPP (enviar)  -> funciones para mandar mensajes al cliente
-#    4. PEY / CoDi         -> función para pedir el cobro
-#    5. LÓGICA DE PEDIDOS  -> crear pedido, marcarlo como pagado, expirarlo
-#    6. RUTAS              -> las "puertas" que otros sistemas tocan (Meta, pey, tablero)
-#    7. SIMULACIÓN         -> rutas para probar la demo sin depender de internet/Meta/pey
-# =====================================================================
-
-import hashlib #hashes criptográficos
-import hmac #comprueba firmas cripto
-import json #Lee y genera json
-import os #Accede a variables del sistema
+import hashlib
+import hmac
+import json
+import os
 import threading
-import time #Gestionar taresas y sincronizar 
-from datetime import datetime #Para trabajar con fechas y horas
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 
-import requests #Hacer peticiones a servidores externos |PEY, WhatsApp|
-from dotenv import load_dotenv #Leer variables de .env
-
-#Flask crea el entorno we
-#Standarwehooks verifica firmas de webhooks 
-from flask import Flask, jsonify, request 
+import requests
+from dotenv import load_dotenv
+from flask import Flask, jsonify, request
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from standardwebhooks import Webhook
 
-#Cargar el env con las llaves
+#CONEXIÓN A BASE DE DATOS
 load_dotenv()
+
+from database import SessionLocal
+from models import (
+    CuentaCobro,
+    Membresia,
+    Negocio,
+    Pedido,
+    PedidoEvento,
+    PedidoItem,
+    Producto,
+    Transaccion,
+    WebhookEvento,
+)
 
 app = Flask(__name__)
 
+#TRAE DEL ENV DATOS DE PEY
+PEY_API_KEY = os.getenv("PEY_API_KEY", "").strip()
+#FALTA EN EL ENV necesita el URL
+PEY_WEBHOOK_SECRET = os.getenv("PEY_WEBHOOK_SECRET", "").strip()
+PEY_URL_COBRO = os.getenv("PEY_URL_COBRO", "https://api.pey.mx/codi/qr").strip()
+# YA ESTÁ EN EL ENV, falta autorizacion
+PEY_DEFAULT_BANK_ACCOUNT_ID = os.getenv("PEY_BANK_ACCOUNT_ID", "").strip()
+
+#TRAE DEL ENV DATOS DE META
+WHATSAPP_TOKEN = os.getenv("WHATSAPP_TOKEN", "").strip()
+WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "").strip()
+WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "").strip()
+# ACTUALIZAR ANTES DE ENERO 2027
+WHATSAPP_VERSION_API = os.getenv("WHATSAPP_VERSION_API", "v26.0").strip()
+
+# CAMBIAR A TRUE PARA SIMULACIONES, si se deja en true pueden simular cobros, QUITAR despues
+MODO_SIMULADO = os.getenv("MODO_SIMULADO", "false").lower() == "true"
+EXPOSE_SIMULATE_ROUTES = os.getenv("EXPOSE_SIMULATE_ROUTES", "false").lower() == "true"
 
 
-
-# env de PEY
-PEY_API_KEY = os.getenv("PEY_API_KEY", "")
-PEY_WEBHOOK_SECRET = os.getenv("PEY_WEBHOOK_SECRET", "")
-PEY_URL_COBRO = os.getenv("PEY_URL_COBRO", "https://api.pey.mx/codi/qr")
-
-# env de META
-WHATSAPP_TOKEN = os.getenv("WHATSAPP_TOKEN", "")                      # para ENVIAR mensajes
-WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")  # el "id" de tu número
-WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")        # contraseña que tú inventas
-WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "")            # para verificar firma de Meta
-WHATSAPP_VERSION_API = os.getenv("WHATSAPP_VERSION_API", "v21.0")     # revisa la versión vigente
-
-# --- Comportamiento de la demo ---
-# Si es "true": no llama a pey de verdad y se habilitan las rutas /simulate/...
-# Ponlo en "false" cuando quieras usar pey real.
-MODO_SIMULADO = os.getenv("MODO_SIMULADO", "true").lower() == "true"
-
-# Cuántos segundos dura un cobro antes de expirar (600 = 10 minutos)
 VIGENCIA_SEGUNDOS = int(os.getenv("VIGENCIA_SEGUNDOS", "600"))
 
-
-# =====================================================================
-# 2. CATÁLOGO Y MEMORIA
-# =====================================================================
-
-# Estos son los estados posibles de un pedido
-ESTADO_PENDIENTE = "PENDIENTE"   # creado, esperando el pago
-ESTADO_PAGADO = "PAGADO"         # pey confirmó el pago -> listo para elaborarse
-ESTADO_EXPIRADA = "EXPIRADA"     # se acabó el tiempo sin pagar
-ESTADO_CANCELADA = "CANCELADA"   # no se pudo generar el cobro
-
-# TUS productos y TUS precios. La llave (ej. "CAFE-001") debe ser IGUAL al
-# "ID de contenido" (retailer_id) que pongas en el catálogo de WhatsApp.
-# Los precios se toman de AQUÍ, nunca del mensaje del cliente (así nadie puede
-# alterar un precio).
-CATALOGO = {
-    "CAFE-001": {"nombre": "Café americano", "precio": 35.00},
-    "CAFE-002": {"nombre": "Latte", "precio": 55.00},
-    "PAN-001": {"nombre": "Concha", "precio": 20.00},
-}
-
-# "Memoria" del programa. OJO: si reinicias el programa, se borra todo.
-# (Para la demo basta. Después se puede cambiar por una base de datos.)
-pedidos = {}                  # folio -> datos del pedido
-carritos_por_confirmar = {}   # teléfono -> carrito que espera "Confirmar"
-mensajes_ya_vistos = set()    # ids de mensajes ya atendidos (Meta a veces repite)
-contador = {"pedidos": 0}     # para numerar los pedidos: EP-0001, EP-0002...
-
-# Un "candado": evita que dos peticiones simultáneas cambien el mismo pedido
-# al mismo tiempo y se hagan bolas.
+# CARRITOS EN ESPERA(negocio_id, telefono)
+carritos_por_confirmar: dict[tuple[int, str], dict] = {}
 candado = threading.Lock()
 
+#LO QUE APARECE EN BD
 
-# =====================================================================
-# 3. WHATSAPP: ENVIAR MENSAJES
-# =====================================================================
+# ESTADOS
+ESTADO_PENDIENTE = "PENDIENTE"
+ESTADO_PAGADO = "PAGADO"
+ESTADO_LISTO = "LISTO"
+ESTADO_ENTREGADO = "ENTREGADO"
+ESTADO_EXPIRADA = "EXPIRADA"
+ESTADO_CANCELADA = "CANCELADA"
 
-def enviar_a_whatsapp(cuerpo):
-    """Manda cualquier mensaje a WhatsApp usando la API de Meta.
-    Si no hay token configurado, solo lo imprime en la terminal (modo prueba)."""
+#AISLAMIENTO POR NEGOCIO
+def obtener_negocio_para_whatsapp(db, phone_number_id: str | None) -> Negocio | None:
+    """Identifica el negocio asociado al `phone_number_id` de Meta."""
+    if phone_number_id:
+        negocio = db.scalar(
+            select(Negocio).where(
+                Negocio.whatsapp_phone_number_id == phone_number_id,
+                Negocio.activo.is_(True),
+            )
+        )
+        if negocio:
+            return negocio
+
+    #QUITAR CUANDO YA FUNCIONE, Puede mandar mensajes a otros negocios por accidente, solo es por mientras
+    if not WHATSAPP_PHONE_NUMBER_ID:
+        return db.scalar(select(Negocio).where(Negocio.activo.is_(True)).order_by(Negocio.id))
+    return None
+
+
+def obtener_cuenta_cobro_negocio(db, negocio_id: int) -> CuentaCobro | None:
+    """Obtiene la cuenta de cobro del negocio (regla actual: 1 cuenta por negocio)."""
+    return db.scalar(
+        select(CuentaCobro).where(CuentaCobro.negocio_id == negocio_id)
+    )
+
+
+def armar_lineas_desde_bd(db, negocio_id: int, items: list[dict]):
+    """Lee productos activos EXCLUSIVAMENTE de `negocio_id` y calcula importes con Decimal."""
+    productos_bd = db.scalars(
+        select(Producto).where(
+            Producto.negocio_id == negocio_id,
+            Producto.activo.is_(True),
+        )
+    ).all()
+
+    por_sku = {p.sku: p for p in productos_bd if p.sku}
+    por_nombre = {p.nombre.strip().lower(): p for p in productos_bd}
+
+    lineas = []
+    desconocidos = []
+    total = Decimal("0.00")
+
+    for item in items:
+        raw_ref = str(item.get("sku") or item.get("nombre") or "").strip()
+        try:
+            cantidad = int(item.get("cantidad", 0))
+        except (TypeError, ValueError):
+            cantidad = 0
+
+        producto = por_sku.get(raw_ref) or por_nombre.get(raw_ref.lower())
+        if producto is None or cantidad <= 0:
+            desconocidos.append(raw_ref)
+            continue
+
+        precio_unit = Decimal(str(producto.precio))
+        subtotal = (precio_unit * cantidad).quantize(Decimal("0.01"))
+        lineas.append({
+            "producto_id": producto.id,
+            "sku": producto.sku,
+            "nombre": producto.nombre,
+            "cantidad": cantidad,
+            "precio_unitario": precio_unit,
+            "subtotal": subtotal,
+        })
+        total += subtotal
+
+    return lineas, total.quantize(Decimal("0.01")), desconocidos
+
+
+def texto_resumen(lineas: list[dict], total: Decimal) -> str:
+    renglones = [
+        f"• {l['cantidad']} x {l['nombre']} — ${l['subtotal']:.2f}"
+        for l in lineas
+    ]
+    return "\n".join(renglones) + f"\n\n*Total: ${total:.2f} MXN*"
+
+
+def registrar_evento_pedido(
+    db,
+    pedido: Pedido,
+    estado_anterior: str | None,
+    estado_nuevo: str,
+    usuario_id: int | None = None,
+    membresia_id: int | None = None,
+    detalle: str | None = None,
+):
+    """Registra con fecha/hora del servidor en `pedido_eventos`."""
+    db.add(
+        PedidoEvento(
+            pedido_id=pedido.id,
+            usuario_id=usuario_id,
+            membresia_id=membresia_id,
+            estado_anterior=estado_anterior,
+            estado_nuevo=estado_nuevo,
+            detalle=detalle,
+        )
+    )
+
+
+# META CON BD
+def enviar_a_whatsapp(cuerpo: dict):
     cuerpo["messaging_product"] = "whatsapp"
 
     if not WHATSAPP_TOKEN or not WHATSAPP_PHONE_NUMBER_ID:
-        print("[WHATSAPP SIMULADO] ->", json.dumps(cuerpo, ensure_ascii=False))
+        print("[AVISO WHATSAPP] Faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en el entorno.")
         return
 
     url = f"https://graph.facebook.com/{WHATSAPP_VERSION_API}/{WHATSAPP_PHONE_NUMBER_ID}/messages"
@@ -108,8 +185,7 @@ def enviar_a_whatsapp(cuerpo):
         print("[ERROR WHATSAPP] No se pudo conectar:", error)
 
 
-def enviar_texto(telefono, texto):
-    """Mensaje de texto simple."""
+def enviar_texto(telefono: str, texto: str):
     enviar_a_whatsapp({
         "to": telefono,
         "type": "text",
@@ -117,9 +193,7 @@ def enviar_texto(telefono, texto):
     })
 
 
-def enviar_botones(telefono, texto, botones):
-    """Mensaje con botones. 'botones' es una lista de (id, titulo).
-    El título puede tener máximo 20 caracteres."""
+def enviar_botones(telefono: str, texto: str, botones: list[tuple[str, str]]):
     enviar_a_whatsapp({
         "to": telefono,
         "type": "interactive",
@@ -128,7 +202,7 @@ def enviar_botones(telefono, texto, botones):
             "body": {"text": texto},
             "action": {
                 "buttons": [
-                    {"type": "reply", "reply": {"id": id_boton, "title": titulo}}
+                    {"type": "reply", "reply": {"id": id_boton, "title": titulo[:20]}}
                     for id_boton, titulo in botones
                 ]
             },
@@ -136,8 +210,7 @@ def enviar_botones(telefono, texto, botones):
     })
 
 
-def enviar_imagen(telefono, url_imagen, pie_de_foto):
-    """Manda una imagen (por ejemplo, el QR de CoDi) desde una URL pública."""
+def enviar_imagen(telefono: str, url_imagen: str, pie_de_foto: str):
     enviar_a_whatsapp({
         "to": telefono,
         "type": "image",
@@ -145,10 +218,7 @@ def enviar_imagen(telefono, url_imagen, pie_de_foto):
     })
 
 
-def firma_whatsapp_valida(cuerpo_crudo, firma_recibida):
-    """Comprueba que el mensaje realmente viene de Meta.
-    Meta firma cada mensaje con tu APP SECRET. Nosotros hacemos la misma cuenta
-    y comparamos: si no coinciden, alguien está fingiendo ser Meta."""
+def firma_whatsapp_valida(cuerpo_crudo: bytes, firma_recibida: str | None) -> bool:
     if not WHATSAPP_APP_SECRET or not firma_recibida:
         return False
     esperada = "sha256=" + hmac.new(
@@ -157,26 +227,33 @@ def firma_whatsapp_valida(cuerpo_crudo, firma_recibida):
     return hmac.compare_digest(esperada, firma_recibida)
 
 
-# =====================================================================
-# 4. PEY / CoDi: PEDIR EL COBRO
-# =====================================================================
-
-def pedir_cobro_codi(pedido):
-    """Le pide a pey que genere un cobro CoDi para este pedido.
-    Devuelve un diccionario con la respuesta, o None si algo falló."""
-
-    # En modo simulado no se llama a pey; se finge que todo salió bien.
-    if MODO_SIMULADO or not PEY_API_KEY:
+# COBRO PEY Y CODI 
+def pedir_cobro_codi(pedido: Pedido, bank_account_id: str | None):
+    if MODO_SIMULADO:
         return {"simulado": True}
 
+    if not PEY_API_KEY:
+        print("[ERROR PEY] Falta PEY_API_KEY")
+        return None
+
+    if not bank_account_id:
+        print("[ERROR PEY] Falta bankAccountId de una cuenta ACTIVE en Pey")
+        return None
+
+    # REVISAR CON DOCS / PRUEBA REAL DE PEY: Nombres exactos de campos del request
+    # (ej. bankAccountId, amount, concept, numRef, expiration) y autenticación.
     datos = {
-        "amount": pedido["total"],               # monto exacto
-        "concept": f"Pedido {pedido['folio']}",  # lo que ve el cliente
-        "numRef": pedido["num_ref"],             # referencia única (la clave anti-fraude)
-        "expiration": VIGENCIA_SEGUNDOS,         # vigencia corta
+        "bankAccountId": bank_account_id,
+        "amount": float(pedido.importe),
+        "concept": f"Pedido {pedido.folio}",
+        "numRef": pedido.num_ref,
+        "expiration": VIGENCIA_SEGUNDOS,
     }
-    # REVISAR en docs.pey.mx: cómo se manda la API key (aquí se asume "Bearer").
-    cabeceras = {"Authorization": f"Bearer {PEY_API_KEY}"}
+    cabeceras = {
+        "Authorization": f"Bearer {PEY_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
     try:
         respuesta = requests.post(PEY_URL_COBRO, headers=cabeceras, json=datos, timeout=15)
         respuesta.raise_for_status()
@@ -186,190 +263,322 @@ def pedir_cobro_codi(pedido):
         return None
 
 
-def sacar_url_del_qr(respuesta_pey):
-    """Busca en la respuesta de pey la dirección de la imagen del QR.
-    REVISAR en docs.pey.mx: cómo se llama ese campo. Aquí probamos nombres comunes;
-    cuando sepas el nombre exacto, deja solo ese."""
-    for nombre in ("qr_url", "qrUrl", "qr", "imageUrl", "url"):
+def sacar_url_del_qr(respuesta_pey: dict) -> str | None:
+    # REVISAR CON RESPUESTA REAL DE PEY: Deja solo la llave exacta que devuelva Pey.
+    for nombre in ("qr_url", "qrUrl", "qrImageUrl", "qr", "imageUrl", "url"):
         valor = respuesta_pey.get(nombre)
         if isinstance(valor, str) and valor.startswith("http"):
             return valor
     return None
 
 
-# =====================================================================
-# 5. LÓGICA DE PEDIDOS
-# =====================================================================
+# PEDIDOS Y PAGOS
+def _generar_folio_y_ref(db, negocio_id: int) -> tuple[str, str]:
+    conteo = len(db.scalars(select(Pedido.id).where(Pedido.negocio_id == negocio_id)).all()) + 1
+    folio = f"EP-{negocio_id}-{conteo:04d}"
 
-def armar_lineas(items):
-    """Recibe una lista como [{"sku": "CAFE-001", "cantidad": 2}] y calcula
-    el total usando NUESTROS precios.
-    Devuelve: (lineas, total, productos_desconocidos)"""
-    lineas = []
-    desconocidos = []
-    total = 0.0
+    base_num = int(datetime.now(timezone.utc).strftime("%y%m%d%H%M%S")) * 100 + (conteo % 100)
+    num_ref = str(base_num)
+    while db.scalar(select(Pedido.id).where(Pedido.num_ref == num_ref)) is not None:
+        base_num += 1
+        num_ref = str(base_num)
 
-    for item in items:
-        sku = item.get("sku")
-        try:
-            cantidad = int(item.get("cantidad", 0))
-        except (TypeError, ValueError):
-            cantidad = 0
-
-        producto = CATALOGO.get(sku)
-        if producto is None or cantidad <= 0:
-            desconocidos.append(sku)
-            continue
-
-        subtotal = round(producto["precio"] * cantidad, 2)
-        lineas.append({
-            "sku": sku,
-            "nombre": producto["nombre"],
-            "cantidad": cantidad,
-            "precio_unitario": producto["precio"],
-            "subtotal": subtotal,
-        })
-        total += subtotal
-
-    return lineas, round(total, 2), desconocidos
+    return folio, num_ref
 
 
-def texto_resumen(lineas, total):
-    """Convierte las líneas del pedido en un texto bonito para WhatsApp."""
-    renglones = [f"• {l['cantidad']} x {l['nombre']} — ${l['subtotal']:.2f}" for l in lineas]
-    return "\n".join(renglones) + f"\n\n*Total: ${total:.2f} MXN*"
+def crear_orden_y_cobrar(negocio_id: int, telefono: str, lineas: list[dict], total: Decimal):
+    ahora = datetime.now(timezone.utc)
+    expira = ahora + timedelta(seconds=VIGENCIA_SEGUNDOS)
+
+    with SessionLocal() as db:
+        negocio = db.get(Negocio, negocio_id)
+        if negocio is None or not negocio.activo:
+            return None, None, "Negocio no encontrado o inactivo"
+
+        # Garantiza usar únicamente la cuenta de cobro del propio negocio
+        cuenta = obtener_cuenta_cobro_negocio(db, negocio.id)
+        bank_account_id = (cuenta.bank_account_id if cuenta else None) or PEY_DEFAULT_BANK_ACCOUNT_ID
+
+        folio, num_ref = _generar_folio_y_ref(db, negocio.id)
+
+        pedido = Pedido(
+            negocio_id=negocio.id,
+            cuenta_cobro_id=cuenta.id if cuenta else None,
+            folio=folio,
+            num_ref=num_ref,
+            telefono_cliente=telefono,
+            importe=total,
+            estado=ESTADO_PENDIENTE,
+            creado_en=ahora,
+            expira_en=expira,
+        )
+        db.add(pedido)
+        db.flush()
+
+        for item in lineas:
+            db.add(
+                PedidoItem(
+                    pedido_id=pedido.id,
+                    producto_id=item["producto_id"],
+                    cantidad=item["cantidad"],
+                    precio_unitario=item["precio_unitario"],
+                )
+            )
+
+        registrar_evento_pedido(
+            db,
+            pedido=pedido,
+            estado_anterior=None,
+            estado_nuevo=ESTADO_PENDIENTE,
+            detalle="Pedido creado",
+        )
+        db.commit()
+        db.refresh(pedido)
+
+        respuesta_pey = pedir_cobro_codi(pedido, bank_account_id)
+        qr_url = sacar_url_del_qr(respuesta_pey) if isinstance(respuesta_pey, dict) else None
+
+        if respuesta_pey is None:
+            anterior = pedido.estado
+            pedido.estado = ESTADO_CANCELADA
+            registrar_evento_pedido(
+                db,
+                pedido=pedido,
+                estado_anterior=anterior,
+                estado_nuevo=ESTADO_CANCELADA,
+                detalle="Error al generar cobro en Pey",
+            )
+            db.commit()
+            db.refresh(pedido)
+            return pedido, None, "No se pudo generar el cobro en Pey"
+
+        return _serializar_pedido(db, pedido, qr_url=qr_url), respuesta_pey, "ok"
 
 
-def crear_orden_y_cobrar(telefono, lineas, total):
-    """Registra el pedido como PENDIENTE y le pide el cobro a pey.
-    Devuelve: (pedido, respuesta_pey). Si falló el cobro, respuesta_pey es None."""
+def marcar_como_pagado(
+    num_ref: str,
+    monto_raw,
+    transaction_id: str | None = None,
+    evento_webhook_id: str | None = None,
+    payload_raw: str | None = None,
+):
+    try:
+        monto_pagado = Decimal(str(monto_raw)).quantize(Decimal("0.01"))
+    except (InvalidOperation, TypeError, ValueError):
+        return False, "el monto del aviso no es válido"
 
-    ahora = time.time()
-    with candado:
-        contador["pedidos"] += 1
-        numero = contador["pedidos"]
-        folio = f"EP-{numero:04d}"           # folio visible: EP-0001
-        num_ref = str(1000000 + numero)      # referencia única para pey
-        # REVISAR en docs.pey.mx: formato permitido de numRef (CoDi suele usar números).
+    with SessionLocal() as db:
+        if evento_webhook_id:
+            ya_existe = db.scalar(
+                select(WebhookEvento.id).where(
+                    WebhookEvento.proveedor == "pey",
+                    WebhookEvento.evento_id == evento_webhook_id,
+                )
+            )
+            if ya_existe is not None:
+                return False, "evento de webhook repetido (ignorado)"
 
-        pedido = {
-            "folio": folio,
-            "num_ref": num_ref,
-            "telefono": telefono,
-            "lineas": lineas,
-            "total": total,
-            "estado": ESTADO_PENDIENTE,
-            "creado_en": ahora,
-            "expira_en": ahora + VIGENCIA_SEGUNDOS,
-            "pagado_en": None,
-            "qr_url": None,
-        }
-        pedidos[folio] = pedido
+            db.add(
+                WebhookEvento(
+                    proveedor="pey",
+                    evento_id=evento_webhook_id,
+                    tipo_evento="codi.qr.payment_received",
+                    payload_raw=payload_raw,
+                )
+            )
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                return False, "evento repetido por concurrencia"
 
-    respuesta_pey = pedir_cobro_codi(pedido)
-
-    if respuesta_pey is None:
-        pedido["estado"] = ESTADO_CANCELADA
-        return pedido, None
-
-    pedido["qr_url"] = sacar_url_del_qr(respuesta_pey)
-    return pedido, respuesta_pey
-
-
-def avisar_cobro_al_cliente(pedido):
-    """Le manda al cliente por WhatsApp su cobro (con el QR si lo tenemos)."""
-    minutos = VIGENCIA_SEGUNDOS // 60
-    mensaje = (
-        f"Pedido *{pedido['folio']}* creado.\n"
-        f"Total: ${pedido['total']:.2f} MXN.\n"
-        f"Tienes {minutos} minutos para pagar con CoDi desde tu app bancaria."
-    )
-    if pedido["qr_url"]:
-        enviar_imagen(pedido["telefono"], pedido["qr_url"], mensaje)
-    else:
-        enviar_texto(pedido["telefono"], mensaje + "\nRevisa la notificación CoDi en tu banca móvil.")
-
-
-def marcar_como_pagado(num_ref, monto):
-    """ÚNICA función que puede cambiar un pedido a PAGADO.
-    Solo la llama el webhook verificado de pey (o la simulación en modo demo).
-    Devuelve: (True/False, motivo)"""
-
-    with candado:
-        pedido = next((p for p in pedidos.values() if p["num_ref"] == num_ref), None)
-
+        pedido = db.scalar(
+            select(Pedido).where(Pedido.num_ref == num_ref).with_for_update()
+        )
         if pedido is None:
+            db.commit()
             return False, "no existe un pedido con esa referencia"
 
-        if pedido["estado"] != ESTADO_PENDIENTE:
-            return False, f"el pedido ya estaba {pedido['estado']} (se ignora pago repetido)"
+        if pedido.estado != ESTADO_PENDIENTE:
+            db.commit()
+            return False, f"el pedido ya estaba {pedido.estado} (se ignora pago repetido)"
 
-        if time.time() > pedido["expira_en"]:
-            pedido["estado"] = ESTADO_EXPIRADA
-            # Ojo: si el dinero sí llegó, en producción habría que devolverlo.
+        ahora = datetime.now(timezone.utc)
+        if pedido.expira_en and ahora > pedido.expira_en:
+            anterior = pedido.estado
+            pedido.estado = ESTADO_EXPIRADA
+            registrar_evento_pedido(
+                db,
+                pedido=pedido,
+                estado_anterior=anterior,
+                estado_nuevo=ESTADO_EXPIRADA,
+                detalle="Pago recibido fuera de vigencia",
+            )
+            db.commit()
             return False, "el pago llegó después de la vigencia"
 
-        try:
-            monto_pagado = round(float(monto), 2)
-        except (TypeError, ValueError):
-            return False, "el monto del aviso no es válido"
+        if monto_pagado != Decimal(str(pedido.importe)).quantize(Decimal("0.01")):
+            db.commit()
+            return False, f"monto distinto (pagó {monto_pagado}, pedido {pedido.importe})"
 
-        if monto_pagado != pedido["total"]:
-            return False, f"monto distinto (pagó {monto_pagado}, el pedido es {pedido['total']})"
+        tx_id_final = transaction_id or f"ref-{num_ref}-{int(ahora.timestamp())}"
+        if db.scalar(select(Transaccion.id).where(Transaccion.transaction_id == tx_id_final)) is not None:
+            db.commit()
+            return False, "transacción ya registrada previamente"
 
-        pedido["estado"] = ESTADO_PAGADO
-        pedido["pagado_en"] = time.time()
-        telefono = pedido["telefono"]
-        folio = pedido["folio"]
+        anterior = pedido.estado
+        pedido.estado = ESTADO_PAGADO
+        pedido.pagado_en = ahora
 
-    # Fuera del candado, avisamos al cliente
-    enviar_texto(telefono, f"✅ Pago recibido. Tu pedido {folio} ya está en preparación.")
+        db.add(
+            Transaccion(
+                pedido_id=pedido.id,
+                transaction_id=tx_id_final,
+                importe=monto_pagado,
+                fecha_pago=ahora,
+            )
+        )
+        registrar_evento_pedido(
+            db,
+            pedido=pedido,
+            estado_anterior=anterior,
+            estado_nuevo=ESTADO_PAGADO,
+            detalle=f"Pago confirmado (tx={tx_id_final})",
+        )
+        db.commit()
+
+        telefono = pedido.telefono_cliente
+        folio = pedido.folio
+
+    enviar_texto(telefono, f"✅ Pago recibido. Tu pedido {folio} ya está confirmado.")
     return True, "ok"
 
 
+def marcar_como_entregado(pedido_id: int, usuario_id: int, negocio_id: int | None = None):
+    """Marca entregado verificando pertenencia al negocio y membresía activa (OWNER o WORKER)."""
+    with SessionLocal() as db:
+        pedido = db.scalar(
+            select(Pedido).where(Pedido.id == pedido_id).with_for_update()
+        )
+        if pedido is None:
+            return False, "Pedido no encontrado", None
+
+        if negocio_id is not None and pedido.negocio_id != negocio_id:
+            return False, "El pedido no pertenece al negocio indicado", None
+
+        membresia = db.scalar(
+            select(Membresia).where(
+                Membresia.usuario_id == usuario_id,
+                Membresia.negocio_id == pedido.negocio_id,
+                Membresia.activa.is_(True),
+            )
+        )
+        if membresia is None:
+            return False, "Usuario sin membresía activa en este negocio", None
+
+        if pedido.estado not in (ESTADO_PAGADO, ESTADO_LISTO):
+            return False, f"No se puede entregar un pedido en estado {pedido.estado}", None
+
+        anterior = pedido.estado
+        pedido.estado = ESTADO_ENTREGADO
+        registrar_evento_pedido(
+            db,
+            pedido=pedido,
+            estado_anterior=anterior,
+            estado_nuevo=ESTADO_ENTREGADO,
+            usuario_id=usuario_id,
+            membresia_id=membresia.id,
+            detalle=f"Entregado por usuario #{usuario_id} ({membresia.rol})",
+        )
+        db.commit()
+        db.refresh(pedido)
+        return True, "ok", _serializar_pedido(db, pedido)
+
+
 def revisar_expiraciones():
-    """Marca como EXPIRADA todo pedido PENDIENTE al que se le acabó el tiempo."""
     expirados = []
-    ahora = time.time()
-    with candado:
-        for pedido in pedidos.values():
-            if pedido["estado"] == ESTADO_PENDIENTE and ahora > pedido["expira_en"]:
-                pedido["estado"] = ESTADO_EXPIRADA
-                expirados.append((pedido["telefono"], pedido["folio"]))
+    ahora = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        pendientes = db.scalars(
+            select(Pedido).where(
+                Pedido.estado == ESTADO_PENDIENTE,
+                Pedido.expira_en.is_not(None),
+                Pedido.expira_en < ahora,
+            )
+        ).all()
+
+        for pedido in pendientes:
+            anterior = pedido.estado
+            pedido.estado = ESTADO_EXPIRADA
+            registrar_evento_pedido(
+                db,
+                pedido=pedido,
+                estado_anterior=anterior,
+                estado_nuevo=ESTADO_EXPIRADA,
+                detalle="Vigencia expirada",
+            )
+            expirados.append((pedido.telefono_cliente, pedido.folio))
+
+        if expirados:
+            db.commit()
 
     for telefono, folio in expirados:
         enviar_texto(telefono, f"⌛ El cobro del pedido {folio} expiró. Si aún lo quieres, envía tu pedido de nuevo.")
 
 
-def pedido_para_tablero(pedido):
-    """Prepara los datos de un pedido en el formato que usará el tablero."""
-    def hora(marca):
-        return datetime.fromtimestamp(marca).strftime("%H:%M:%S") if marca else None
+def _serializar_pedido(db, pedido: Pedido, qr_url: str | None = None) -> dict:
+    items = db.scalars(
+        select(PedidoItem).where(PedidoItem.pedido_id == pedido.id)
+    ).all()
+    productos_texto = []
+    for it in items:
+        prod = db.get(Producto, it.producto_id)
+        nombre_prod = prod.nombre if prod else f"Producto #{it.producto_id}"
+        productos_texto.append(f"{it.cantidad} x {nombre_prod}")
+
+    ahora = datetime.now(timezone.utc)
+    restantes = 0
+    if pedido.estado == ESTADO_PENDIENTE and pedido.expira_en:
+        restantes = max(0, int((pedido.expira_en - ahora).total_seconds()))
 
     return {
-        "folio": pedido["folio"],
-        "telefono": pedido["telefono"],
-        "estado": pedido["estado"],
-        "total": pedido["total"],
-        "productos": [f"{l['cantidad']} x {l['nombre']}" for l in pedido["lineas"]],
-        "creado": hora(pedido["creado_en"]),
-        "pagado": hora(pedido["pagado_en"]),
-        "segundos_restantes": max(0, int(pedido["expira_en"] - time.time()))
-        if pedido["estado"] == ESTADO_PENDIENTE else 0,
+        "id": pedido.id,
+        "negocio_id": pedido.negocio_id,
+        "folio": pedido.folio,
+        "num_ref": pedido.num_ref,
+        "telefono": pedido.telefono_cliente,
+        "estado": pedido.estado,
+        "total": float(pedido.importe),
+        "productos": productos_texto,
+        "qr_url": qr_url,
+        "creado": pedido.creado_en.strftime("%H:%M:%S") if pedido.creado_en else None,
+        "pagado": pedido.pagado_en.strftime("%H:%M:%S") if pedido.pagado_en else None,
+        "segundos_restantes": restantes,
     }
 
 
-# =====================================================================
-# 6. RUTAS (las "puertas" de entrada del servidor)
-# =====================================================================
+def avisar_cobro_al_cliente(pedido_dict: dict):
+    minutos = max(1, VIGENCIA_SEGUNDOS // 60)
+    mensaje = (
+        f"Pedido *{pedido_dict['folio']}* creado.\n"
+        f"Total: ${pedido_dict['total']:.2f} MXN.\n"
+        f"Tienes {minutos} minutos para pagar con CoDi desde tu app bancaria."
+    )
+    if pedido_dict.get("qr_url"):
+        enviar_imagen(pedido_dict["telefono"], pedido_dict["qr_url"], mensaje)
+    else:
+        enviar_texto(pedido_dict["telefono"], mensaje + "\nRevisa la notificación CoDi en tu banca móvil.")
 
+
+# RUTAS FLASK
 @app.route("/")
 def inicio():
-    """Solo para comprobar que el servidor está vivo."""
-    return jsonify(app="Enlace Perfecto", modo_simulado=MODO_SIMULADO, estado="funcionando")
+    return jsonify(
+        app="Enlace Perfecto",
+        modo_simulado=MODO_SIMULADO,
+        estado="funcionando",
+    )
 
-
-# ---------- 6.1 WhatsApp: verificación (Meta la llama UNA vez al configurar) ----------
 
 @app.route("/webhooks/whatsapp", methods=["GET"])
 def verificar_whatsapp():
@@ -378,15 +587,13 @@ def verificar_whatsapp():
     reto = request.args.get("hub.challenge")
 
     if modo == "subscribe" and WHATSAPP_VERIFY_TOKEN and token == WHATSAPP_VERIFY_TOKEN:
-        return reto, 200       # Meta espera que le devolvamos su "reto"
+        return reto, 200
     return "Token de verificación incorrecto", 403
 
 
-# ---------- 6.2 WhatsApp: aquí llegan los mensajes de los clientes ----------
-
 @app.route("/webhooks/whatsapp", methods=["POST"])
 def recibir_whatsapp():
-    cuerpo_crudo = request.get_data()   # el cuerpo EXACTO, necesario para verificar la firma
+    cuerpo_crudo = request.get_data()
 
     if not firma_whatsapp_valida(cuerpo_crudo, request.headers.get("X-Hub-Signature-256")):
         return "Firma inválida", 401
@@ -396,208 +603,254 @@ def recibir_whatsapp():
     except ValueError:
         return "JSON inválido", 400
 
-    # Meta anida los mensajes: entry -> changes -> value -> messages
     for entrada in datos.get("entry", []):
         for cambio in entrada.get("changes", []):
             valor = cambio.get("value", {})
+            phone_number_id = (valor.get("metadata") or {}).get("phone_number_id")
             for mensaje in valor.get("messages", []):
-                procesar_mensaje_whatsapp(mensaje)
+                procesar_mensaje_whatsapp(mensaje, phone_number_id=phone_number_id)
 
-    return "OK", 200    # siempre contestamos rápido 200 para que Meta no reintente
+    return "OK", 200
 
 
-def procesar_mensaje_whatsapp(mensaje):
-    """Decide qué hacer según el tipo de mensaje que mandó el cliente."""
+def procesar_mensaje_whatsapp(mensaje: dict, phone_number_id: str | None = None):
     id_mensaje = mensaje.get("id")
-    if id_mensaje in mensajes_ya_vistos:
-        return                          # ya lo atendimos antes
-    mensajes_ya_vistos.add(id_mensaje)
-
     telefono = mensaje.get("from")
     tipo = mensaje.get("type")
 
-    # --- Caso A: el cliente envió su carrito del catálogo ---
+    with SessionLocal() as db:
+        if id_mensaje:
+            ya_visto = db.scalar(
+                select(WebhookEvento.id).where(
+                    WebhookEvento.proveedor == "whatsapp",
+                    WebhookEvento.evento_id == id_mensaje,
+                )
+            )
+            if ya_visto is not None:
+                return
+            db.add(
+                WebhookEvento(
+                    proveedor="whatsapp",
+                    evento_id=id_mensaje,
+                    tipo_evento=tipo or "message",
+                )
+            )
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                return
+
+        negocio = obtener_negocio_para_whatsapp(db, phone_number_id)
+        if negocio is None:
+            db.commit()
+            if telefono:
+                enviar_texto(telefono, "Por el momento no hay un negocio activo configurado.")
+            return
+
+        negocio_id = negocio.id
+        db.commit()
+
     if tipo == "order":
         productos = mensaje.get("order", {}).get("product_items", [])
         items = [
             {"sku": p.get("product_retailer_id"), "cantidad": p.get("quantity")}
             for p in productos
         ]
-        lineas, total, desconocidos = armar_lineas(items)
+        with SessionLocal() as db:
+            lineas, total, _ = armar_lineas_desde_bd(db, negocio_id, items)
 
         if not lineas:
             enviar_texto(telefono, "No pude reconocer los productos de tu pedido. Intenta de nuevo desde el catálogo.")
             return
 
-        carritos_por_confirmar[telefono] = {"lineas": lineas, "total": total}
+        with candado:
+            carritos_por_confirmar[(negocio_id, telefono)] = {"lineas": lineas, "total": total}
+
         texto = "Este es tu pedido:\n\n" + texto_resumen(lineas, total) + "\n\n¿Lo confirmas?"
         enviar_botones(telefono, texto, [("confirmar", "Confirmar"), ("cancelar", "Cancelar")])
         return
 
-    # --- Caso B: el cliente tocó un botón (Confirmar / Cancelar) ---
     if tipo == "interactive":
         id_boton = mensaje.get("interactive", {}).get("button_reply", {}).get("id")
-
         if id_boton == "cancelar":
-            carritos_por_confirmar.pop(telefono, None)
+            with candado:
+                carritos_por_confirmar.pop((negocio_id, telefono), None)
             enviar_texto(telefono, "Pedido cancelado. Cuando quieras, envía uno nuevo desde el catálogo.")
 
         elif id_boton == "confirmar":
-            carrito = carritos_por_confirmar.pop(telefono, None)
+            with candado:
+                carrito = carritos_por_confirmar.pop((negocio_id, telefono), None)
+
             if carrito is None:
                 enviar_texto(telefono, "No encuentro un pedido por confirmar. Envíalo desde el catálogo.")
                 return
-            pedido, respuesta_pey = crear_orden_y_cobrar(telefono, carrito["lineas"], carrito["total"])
-            if respuesta_pey is None:
+
+            pedido_dict, respuesta_pey, _ = crear_orden_y_cobrar(
+                negocio_id=negocio_id,
+                telefono=telefono,
+                lineas=carrito["lineas"],
+                total=carrito["total"],
+            )
+            if respuesta_pey is None or pedido_dict is None:
                 enviar_texto(telefono, "No pudimos generar tu cobro en este momento. Intenta de nuevo en unos minutos.")
             else:
-                avisar_cobro_al_cliente(pedido)
+                avisar_cobro_al_cliente(pedido_dict)
         return
 
-    # --- Caso C: cualquier otro mensaje (texto, fotos, etc.) ---
     enviar_texto(telefono, "¡Hola! Para pedir, abre nuestro catálogo, arma tu carrito y envíalo por aquí.")
 
-
-# ---------- 6.3 pey: aquí llega el aviso oficial de que SÍ se pagó ----------
 
 @app.route("/webhooks/pey", methods=["POST"])
 def recibir_webhook_pey():
     cuerpo_crudo = request.get_data()
 
     if not PEY_WEBHOOK_SECRET:
-        return "Falta PEY_WEBHOOK_SECRET en el .env", 500
+        return "Falta PEY_WEBHOOK_SECRET en el entorno", 500
 
-    # Verificación criptográfica con Standard Webhooks.
-    # Si la firma no es válida, rechazamos: puede ser un aviso falso.
     cabeceras = {llave.lower(): valor for llave, valor in request.headers.items()}
     try:
         Webhook(PEY_WEBHOOK_SECRET).verify(cuerpo_crudo, cabeceras)
     except Exception:
         return "Firma inválida", 401
 
-    evento = json.loads(cuerpo_crudo)
-    tipo_evento = evento.get("type") or evento.get("event")
+    try:
+        evento = json.loads(cuerpo_crudo)
+    except ValueError:
+        return "JSON inválido", 400
 
+    tipo_evento = evento.get("type") or evento.get("event")
     if tipo_evento != "codi.qr.payment_received":
         return "Evento ignorado", 200
 
-    num_ref, monto = leer_datos_del_pago(evento)
-    pagado, motivo = marcar_como_pagado(num_ref, monto)
+    num_ref, monto, tx_id, evento_id = leer_datos_del_pago(evento, cabeceras)
+    pagado, motivo = marcar_como_pagado(
+        num_ref=num_ref,
+        monto_raw=monto,
+        transaction_id=tx_id,
+        evento_webhook_id=evento_id,
+        payload_raw=cuerpo_crudo.decode("utf-8", errors="replace"),
+    )
     print(f"[PEY] numRef={num_ref} monto={monto} -> {'PAGADO' if pagado else 'RECHAZADO'}: {motivo}")
-
-    # Contestamos 200 aunque lo hayamos rechazado por reglas de negocio,
-    # para que pey no siga reintentando el mismo aviso.
     return "OK", 200
 
 
-def leer_datos_del_pago(evento):
-    """Saca la referencia y el monto del aviso de pey.
-    REVISAR en docs.pey.mx: nombres exactos de los campos del evento
-    'codi.qr.payment_received'. Si son distintos, solo se cambia esta función."""
+def leer_datos_del_pago(evento: dict, cabeceras: dict):
+    # REVISAR CON PAYLOAD REAL DE PEY: Ajusta las llaves si Pey usa otros nombres.
     datos = evento.get("data", evento)
     num_ref = str(datos.get("numRef") or datos.get("num_ref") or "")
     monto = datos.get("amount") or datos.get("monto")
-    return num_ref, monto
+    tx_id = datos.get("transactionId") or datos.get("transaction_id") or datos.get("id")
+    evento_id = (
+        cabeceras.get("webhook-id")
+        or evento.get("id")
+        or datos.get("id")
+        or tx_id
+    )
+    return num_ref, monto, tx_id, str(evento_id) if evento_id else None
 
-
-# ---------- 6.4 Crear una orden directamente (sin pasar por WhatsApp) ----------
 
 @app.route("/api/orders", methods=["POST"])
 def api_crear_orden():
-    """Ejemplo de cuerpo: {"telefono": "5219991234567",
-                           "items": [{"sku": "CAFE-001", "cantidad": 2}]}"""
     datos = request.get_json(silent=True) or {}
     telefono = datos.get("telefono")
-    lineas, total, desconocidos = armar_lineas(datos.get("items", []))
+    negocio_id = datos.get("negocio_id")
+
+    with SessionLocal() as db:
+        negocio = (
+            db.get(Negocio, int(negocio_id))
+            if negocio_id is not None
+            else obtener_negocio_para_whatsapp(db, None)
+        )
+        if negocio is None:
+            return jsonify(error="Negocio no encontrado"), 404
+        lineas, total, desconocidos = armar_lineas_desde_bd(db, negocio.id, datos.get("items", []))
+        target_negocio_id = negocio.id
 
     if not telefono or not lineas:
         return jsonify(error="Falta telefono o productos válidos", desconocidos=desconocidos), 400
 
-    pedido, respuesta_pey = crear_orden_y_cobrar(telefono, lineas, total)
-    if respuesta_pey is None:
-        return jsonify(error="No se pudo crear el cobro en pey"), 502
+    pedido_dict, respuesta_pey, motivo = crear_orden_y_cobrar(target_negocio_id, telefono, lineas, total)
+    if respuesta_pey is None or pedido_dict is None:
+        return jsonify(error=motivo), 502
 
-    avisar_cobro_al_cliente(pedido)
-    return jsonify(pedido_para_tablero(pedido)), 201
+    avisar_cobro_al_cliente(pedido_dict)
+    return jsonify(pedido_dict), 201
 
-
-# ---------- 6.5 Datos para el tablero en tiempo real ----------
 
 @app.route("/api/pedidos", methods=["GET"])
 def api_listar_pedidos():
-    """El tablero (Bootstrap) llamará a esta ruta cada pocos segundos."""
     revisar_expiraciones()
-    lista = [pedido_para_tablero(p) for p in pedidos.values()]
-    lista.sort(key=lambda p: p["folio"], reverse=True)    # los más nuevos arriba
+    negocio_id_raw = request.args.get("negocio_id")
+
+    with SessionLocal() as db:
+        stmt = select(Pedido).order_by(Pedido.id.desc())
+        if negocio_id_raw:
+            try:
+                stmt = stmt.where(Pedido.negocio_id == int(negocio_id_raw))
+            except ValueError:
+                return jsonify(error="negocio_id inválido"), 400
+
+        pedidos_bd = db.scalars(stmt).all()
+        lista = [_serializar_pedido(db, p) for p in pedidos_bd]
+
     return jsonify(lista)
 
 
-# =====================================================================
-# 7. SIMULACIÓN (solo funciona con MODO_SIMULADO=true)
-#    Sirven para ensayar la demo sin Meta, sin pey y sin internet.
-#    IMPORTANTE: en la presentación, avisa que esta ruta es solo de ensayo.
-#    En producción, el ÚNICO camino a PAGADO es el webhook firmado de pey.
-# =====================================================================
-
-@app.route("/simulate/whatsapp-order", methods=["POST"])
-def simular_pedido_whatsapp():
-    """Finge que un cliente envió su carrito (y opcionalmente confirma).
-    Ejemplo de cuerpo:
-      {"telefono": "5219990000000",
-       "items": [{"product_retailer_id": "CAFE-001", "quantity": 2}],
-       "confirmar": true}"""
-    if not MODO_SIMULADO:
-        return jsonify(error="Simulación desactivada"), 403
-
+@app.route("/api/pedidos/<int:pedido_id>/entregar", methods=["POST"])
+def api_entregar_pedido(pedido_id: int):
     datos = request.get_json(silent=True) or {}
-    telefono = datos.get("telefono", "5219990000000")
+    usuario_id = datos.get("usuario_id")
+    negocio_id = datos.get("negocio_id")
+    if not usuario_id:
+        return jsonify(error="Falta usuario_id"), 400
 
-    mensaje_pedido = {
-        "id": f"sim-{time.time()}",
-        "from": telefono,
-        "type": "order",
-        "order": {"product_items": datos.get("items", [])},
-    }
-    procesar_mensaje_whatsapp(mensaje_pedido)
+    ok, motivo, pedido_dict = marcar_como_entregado(
+        pedido_id=pedido_id,
+        usuario_id=int(usuario_id),
+        negocio_id=int(negocio_id) if negocio_id is not None else None,
+    )
+    if not ok:
+        return jsonify(error=motivo), 400
+    return jsonify(pedido=pedido_dict), 200
 
-    if datos.get("confirmar"):
-        mensaje_boton = {
-            "id": f"sim-{time.time()}-b",
+
+# SIMULACIONES PARA PRUEBAS (ACTIVAR ARRIBA CON True)
+if MODO_SIMULADO and EXPOSE_SIMULATE_ROUTES:
+
+    @app.route("/simulate/whatsapp-order", methods=["POST"])
+    def simular_pedido_whatsapp():
+        datos = request.get_json(silent=True) or {}
+        telefono = datos.get("telefono", "5219990000000")
+        mensaje_pedido = {
+            "id": f"sim-{datetime.now(timezone.utc).timestamp()}",
             "from": telefono,
-            "type": "interactive",
-            "interactive": {"type": "button_reply", "button_reply": {"id": "confirmar"}},
+            "type": "order",
+            "order": {"product_items": datos.get("items", [])},
         }
-        procesar_mensaje_whatsapp(mensaje_boton)
+        procesar_mensaje_whatsapp(mensaje_pedido)
+        return jsonify(ok=True), 200
 
-    mios = [pedido_para_tablero(p) for p in pedidos.values() if p["telefono"] == telefono]
-    return jsonify(pedidos=mios)
+    @app.route("/simulate/pago/<int:pedido_id>", methods=["POST"])
+    def simular_pago(pedido_id: int):
+        with SessionLocal() as db:
+            pedido = db.get(Pedido, pedido_id)
+            if pedido is None:
+                return jsonify(error="Pedido no encontrado"), 404
+            num_ref = pedido.num_ref
+            importe = pedido.importe
 
+        pagado, motivo = marcar_como_pagado(num_ref=num_ref, monto_raw=importe)
+        return jsonify(pagado=pagado, motivo=motivo), 200
 
-@app.route("/simulate/pago/<folio>", methods=["POST"])
-def simular_pago(folio):
-    """Finge que pey avisó que el pedido se pagó (con el monto exacto)."""
-    if not MODO_SIMULADO:
-        return jsonify(error="Simulación desactivada"), 403
-
-    pedido = pedidos.get(folio)
-    if pedido is None:
-        return jsonify(error="Folio no encontrado"), 404
-
-    pagado, motivo = marcar_como_pagado(pedido["num_ref"], pedido["total"])
-    return jsonify(pagado=pagado, motivo=motivo, pedido=pedido_para_tablero(pedido))
-
-
-# =====================================================================
-# ARRANQUE DEL SERVIDOR
-# =====================================================================
 
 if __name__ == "__main__":
     print("=" * 60)
-    print(" Enlace Perfecto - servidor iniciando")
-    print(f" Modo simulado : {MODO_SIMULADO}")
-    print(f" PEY_API_KEY   : {'configurada' if PEY_API_KEY else 'FALTA'}")
-    print(f" PEY_WEBHOOK_SECRET : {'configurado' if PEY_WEBHOOK_SECRET else 'FALTA'}")
-    print(f" WhatsApp token: {'configurado' if WHATSAPP_TOKEN else 'FALTA (se imprimirán los mensajes)'}")
+    print(" Enlace Perfecto - backend iniciando")
+    print(f" MODO_SIMULADO          : {MODO_SIMULADO}")
+    print(f" EXPOSE_SIMULATE_ROUTES : {EXPOSE_SIMULATE_ROUTES}")
+    print(f" PEY_API_KEY            : {'configurada' if PEY_API_KEY else 'FALTA'}")
+    print(f" PEY_WEBHOOK_SECRET     : {'configurado' if PEY_WEBHOOK_SECRET else 'PENDIENTE'}")
+    print(f" WhatsApp token         : {'configurado' if WHATSAPP_TOKEN else 'FALTA'}")
     print("=" * 60)
-    # debug=True recarga el servidor al guardar cambios. Apágalo al final.
     app.run(host="0.0.0.0", port=5000, debug=False)
