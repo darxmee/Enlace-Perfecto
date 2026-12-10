@@ -30,9 +30,9 @@ Envías el QR por WhatsApp como mensaje de imagen. Esto es posible porque el cli
 Llega el webhook de pey, validas firma, monto y estado, y marcas la orden como PAGADO.
 Mandas por WhatsApp "Pago recibido, tu pedido está en preparación".
 
+**##SEGURIDADe**
 
-alcance de la demo
+**#FUNCIONES ***
 
-**##seguridad y anti-fraude**
-
+**#LLENADO DE DATOS**
 como probarlo/instalarlo
