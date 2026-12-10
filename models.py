@@ -1,137 +1,295 @@
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    String,
-    Integer,
-    ForeignKey,
-    Numeric,
     Boolean,
+    CheckConstraint,
     DateTime,
-    func
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
 
-
-# 1 USUARIOS
+#USUARIOS
 class Usuario(Base):
     __tablename__ = "usuarios"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(
-        String(255), unique=True, nullable=False
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    nombre: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    password_hash: Mapped[str] = mapped_column(
-        String(255), nullable=False
+
+    membresias: Mapped[list["Membresia"]] = relationship(
+        "Membresia", back_populates="usuario", cascade="all, delete-orphan"
     )
-#El hash e spara no guardar contraseñas en texto 
-    negocios = relationship("Negocio", back_populates="usuario")
+    eventos_pedido: Mapped[list["PedidoEvento"]] = relationship(
+        "PedidoEvento", back_populates="usuario"
+    )
 
 
-# 2 NEGOCIOS
+#NEGOCIOS
 class Negocio(Base):
     __tablename__ = "negocios"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+
+    # NOMBRE UNICO y cuedar variantes escritas distinto
+    nombre: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
+    nombre_normalizado: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
+
+    # INDICA DE CUAL NEGOCIO PERTENECE UN MENSAJE
+    whatsapp_phone_number_id: Mapped[str | None] = mapped_column(
+        String(64), unique=True, nullable=True
+    )
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    membresias: Mapped[list["Membresia"]] = relationship(
+        "Membresia", back_populates="negocio", cascade="all, delete-orphan"
+    )
+    productos: Mapped[list["Producto"]] = relationship(
+        "Producto", back_populates="negocio", cascade="all, delete-orphan"
+    )
+    # Por regla actual: un negocio -> una cuenta de cobro (uselist=False).
+    cuenta_cobro: Mapped["CuentaCobro | None"] = relationship(
+        "CuentaCobro", back_populates="negocio", uselist=False, cascade="all, delete-orphan"
+    )
+    pedidos: Mapped[list["Pedido"]] = relationship(
+        "Pedido", back_populates="negocio"
+    )
+
+
+# MEMBRESIAS para identificar WOWNER, WORKER
+class Membresia(Base):
+    __tablename__ = "membresias"
+    __table_args__ = (
+        UniqueConstraint("usuario_id", "negocio_id", name="uq_membresia_usuario_negocio"),
+        # Solo se permiten estos roles
+        CheckConstraint("rol IN ('OWNER', 'WORKER')", name="ck_membresia_rol_valido"),
+        # SOLO UN OWNER POR NEGOCIO, PERO VARIOS WORKERS
+    
+        Index(
+            "uq_un_owner_por_negocio",
+             "negocio_id",
+             unique=True,
+             postgresql_where=text("rol = 'OWNER' AND activa = true"),
+            ),
+    )                  
+
+    id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[int] = mapped_column(
-        ForeignKey("usuarios.id"), nullable=False
+        ForeignKey("usuarios.id", ondelete="CASCADE"), nullable=False
     )
-    nombre: Mapped[str] = mapped_column(
-        String(150), nullable=False
+    negocio_id: Mapped[int] = mapped_column(
+        ForeignKey("negocios.id", ondelete="CASCADE"), nullable=False
+    )
+    rol: Mapped[str] = mapped_column(String(20), nullable=False)  # 'OWNER' | 'WORKER'
+    activa: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    usuario = relationship("Usuario", back_populates="negocios")
-    productos = relationship("Producto", back_populates="negocio")
-    cuentas_cobro = relationship("CuentaCobro", back_populates="negocio")
-    pedidos = relationship("Pedido", back_populates="negocio")
-#Conecta al negocio con los usuarios, sus productos, una cuenta y los pedidos
+    usuario: Mapped["Usuario"] = relationship("Usuario", back_populates="membresias")
+    negocio: Mapped["Negocio"] = relationship("Negocio", back_populates="membresias")
+    entregas_realizadas: Mapped[list["PedidoEvento"]] = relationship(
+        "PedidoEvento", back_populates="membresia"
+    )
 
-# 3 PRODUCTOS
+
+# PRODUCTOS
 class Producto(Base):
     __tablename__ = "productos"
+    __table_args__ = (
+        #Que no se repitan productos en un mismo negocio con el mismo nombre
+        UniqueConstraint("negocio_id", "nombre", name="uq_producto_negocio_nombre"),
+        CheckConstraint("precio > 0", name="ck_producto_precio_positivo"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     negocio_id: Mapped[int] = mapped_column(
-        ForeignKey("negocios.id"), nullable=False
+        ForeignKey("negocios.id", ondelete="CASCADE"), nullable=False
     )
-    nombre: Mapped[str] = mapped_column(
-        String(150), nullable=False
-    )
-    precio: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False
-    )
-    activo: Mapped[bool] = mapped_column(
-        Boolean, default=True, nullable=False
+    # ID de productos en whatsapp
+    sku: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    nombre: Mapped[str] = mapped_column(String(150), nullable=False)
+    precio: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    negocio: Mapped["Negocio"] = relationship("Negocio", back_populates="productos")
+    pedido_items: Mapped[list["PedidoItem"]] = relationship(
+        "PedidoItem", back_populates="producto"
     )
 
-    negocio = relationship("Negocio", back_populates="productos")
 
-
-# 4 CUENTAS CODI
+# CUENTAS DE COBRO VINCULADAS A PEY
 class CuentaCobro(Base):
     __tablename__ = "cuentas_cobro"
+    __table_args__ = (
+        # REGLA: Cada negocio tendrá una sola cuenta asociada por ahora.
+        UniqueConstraint("negocio_id", name="uq_cuenta_cobro_negocio"),
+        CheckConstraint(
+            "estado IN ('PENDING', 'PROCESSING', 'ACTIVE', 'ERROR')",
+            name="ck_cuenta_cobro_estado_valido",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     negocio_id: Mapped[int] = mapped_column(
-        ForeignKey("negocios.id"), nullable=False
+        ForeignKey("negocios.id", ondelete="CASCADE"), nullable=False
     )
-    bank_account_id: Mapped[str] = mapped_column(
-        String(32), unique=True, nullable=False
-    )
-    estado: Mapped[str] = mapped_column(
-        String(30), default="PENDING", nullable=False
+    #aca se guarda el indicador ID (UID) de las cuentas pey vinculadas
+    bank_account_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    estado: Mapped[str] = mapped_column(String(30), default="PENDING", nullable=False)
+    actualizado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
-    negocio = relationship("Negocio", back_populates="cuentas_cobro")
-    pedidos = relationship("Pedido", back_populates="cuenta_cobro")
-#SOLO PUEDE HABER UNA CUENTA DE COBRO POR NEGOCIO,
+    negocio: Mapped["Negocio"] = relationship("Negocio", back_populates="cuenta_cobro")
+    pedidos: Mapped[list["Pedido"]] = relationship("Pedido", back_populates="cuenta_cobro")
 
-# 5 PEDIDOS
+
+#DETALLES DE LOS PRODUCTOS Y PEDIDOS
 class Pedido(Base):
     __tablename__ = "pedidos"
+    __table_args__ = (
+        CheckConstraint("importe > 0", name="ck_pedido_importe_positivo"),
+        CheckConstraint(
+            "estado IN ('PENDIENTE', 'PAGADO', 'LISTO', 'ENTREGADO', 'EXPIRADA', 'CANCELADA')",
+            name="ck_pedido_estado_valido",
+        ),
+        # SEGURIDAD - una cuenta de nogocio solo puede tener una cuenta de cobro (futuras actualizaciones para este apartado)
+        UniqueConstraint("id", "negocio_id", name="uq_pedido_id_negocio"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     negocio_id: Mapped[int] = mapped_column(
-        ForeignKey("negocios.id"), nullable=False
+        ForeignKey("negocios.id", ondelete="RESTRICT"), nullable=False
     )
     cuenta_cobro_id: Mapped[int | None] = mapped_column(
-        ForeignKey("cuentas_cobro.id"), nullable=True
+        ForeignKey("cuentas_cobro.id", ondelete="RESTRICT"), nullable=True
     )
-    num_ref: Mapped[str] = mapped_column(
-        String(100), unique=True, nullable=False
+    folio: Mapped[str] = mapped_column(String(32), nullable=False)
+    num_ref: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    telefono_cliente: Mapped[str] = mapped_column(String(32), nullable=False)
+    importe: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    estado: Mapped[str] = mapped_column(String(30), default="PENDIENTE", nullable=False)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    importe: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False
+    expira_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pagado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    negocio: Mapped["Negocio"] = relationship("Negocio", back_populates="pedidos")
+    cuenta_cobro: Mapped["CuentaCobro | None"] = relationship("CuentaCobro", back_populates="pedidos")
+    items: Mapped[list["PedidoItem"]] = relationship(
+        "PedidoItem", back_populates="pedido", cascade="all, delete-orphan"
     )
-    estado: Mapped[str] = mapped_column(
-        String(30), default="PENDIENTE", nullable=False
+    transacciones: Mapped[list["Transaccion"]] = relationship(
+        "Transaccion", back_populates="pedido"
     )
-    creado_en: Mapped[DateTime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+    eventos: Mapped[list["PedidoEvento"]] = relationship(
+        "PedidoEvento", back_populates="pedido", cascade="all, delete-orphan"
     )
 
-    negocio = relationship("Negocio", back_populates="pedidos")
-    cuenta_cobro = relationship("CuentaCobro", back_populates="pedidos")
-    transacciones = relationship("Transaccion", back_populates="pedido")
 
-
-# 6 TRANSACCIONES
-class Transaccion(Base):
-    __tablename__ = "transacciones"
+class PedidoItem(Base):
+    """Guarda qué productos y cantidades se pidieron en un Pedido."""
+    __tablename__ = "pedido_items"
+    __table_args__ = (
+        CheckConstraint("cantidad > 0", name="ck_pedido_item_cantidad_positiva"),
+        CheckConstraint("precio_unitario > 0", name="ck_pedido_item_precio_positivo"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     pedido_id: Mapped[int] = mapped_column(
-        ForeignKey("pedidos.id"), nullable=False
+        ForeignKey("pedidos.id", ondelete="CASCADE"), nullable=False
     )
-    transaction_id: Mapped[str] = mapped_column(
-        String(100), unique=True, nullable=False
+    producto_id: Mapped[int] = mapped_column(
+        ForeignKey("productos.id", ondelete="RESTRICT"), nullable=False
     )
-    importe: Mapped[Decimal] = mapped_column(
-        Numeric(10, 2), nullable=False
-    )
-    fecha_pago: Mapped[DateTime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+    cantidad: Mapped[int] = mapped_column(Integer, nullable=False)
+    precio_unitario: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+
+    pedido: Mapped["Pedido"] = relationship("Pedido", back_populates="items")
+    producto: Mapped["Producto"] = relationship("Producto", back_populates="pedido_items")
+
+
+#TRANSACCIONES DE PAGO 
+class Transaccion(Base):
+    __tablename__ = "transacciones"
+    __table_args__ = (
+        CheckConstraint("importe > 0", name="ck_transaccion_importe_positivo"),
     )
 
-    pedido = relationship("Pedido", back_populates="transacciones")
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pedido_id: Mapped[int] = mapped_column(
+        ForeignKey("pedidos.id", ondelete="RESTRICT"), nullable=False
+    )
+    # Identificador único de la transacción (único para evitar duplicados)
+    transaction_id: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    importe: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    fecha_pago: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    pedido: Mapped["Pedido"] = relationship("Pedido", back_populates="transacciones")
+
+
+# WEBHOOK PEY | META    
+class WebhookEvento(Base):
+    #NO pasar dos veces el mismo evento
+    __tablename__ = "webhook_eventos"
+    __table_args__ = (
+        UniqueConstraint("proveedor", "evento_id", name="uq_webhook_proveedor_evento"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proveedor: Mapped[str] = mapped_column(String(32), nullable=False)  # 'pey' | 'whatsapp'
+    evento_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    tipo_evento: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    payload_raw: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recibido_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+# PEDIDOS Y EVENTOS | cambio de estado, registro
+class PedidoEvento(Base):
+    """Registra quién realizó un cambio importante en un pedido, estado anterior, estado nuevo y hora del servidor."""
+    __tablename__ = "pedido_eventos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pedido_id: Mapped[int] = mapped_column(
+        ForeignKey("pedidos.id", ondelete="CASCADE"), nullable=False
+    )
+    usuario_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="SET NULL"), nullable=True
+    )
+    membresia_id: Mapped[int | None] = mapped_column(
+        ForeignKey("membresias.id", ondelete="SET NULL"), nullable=True
+    )
+    estado_anterior: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    estado_nuevo: Mapped[str] = mapped_column(String(30), nullable=False)
+    detalle: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    pedido: Mapped["Pedido"] = relationship("Pedido", back_populates="eventos")
+    usuario: Mapped["Usuario | None"] = relationship("Usuario", back_populates="eventos_pedido")
+    membresia: Mapped["Membresia | None"] = relationship("Membresia", back_populates="entregas_realizadas")
