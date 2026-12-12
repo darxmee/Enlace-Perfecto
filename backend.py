@@ -1,9 +1,11 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
+import sys
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -42,6 +44,41 @@ app.config["MAX_CONTENT_LENGTH"] = 1_000_000
 app.config["RATE_LIMIT_ENABLED"] = os.getenv(
     "RATE_LIMIT_ENABLED", "true"
 ).lower() in {"1", "true", "yes", "on"}
+
+
+class _JsonFormatter(logging.Formatter):
+    """Logs JSON de una línea: fáciles de enviar a un agregador y de filtrar."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": record.getMessage(),
+        }
+        if record.exc_info and record.exc_info[0] is not None:
+            payload["error"] = self.formatException(record.exc_info)
+        return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+def _configurar_logging() -> None:
+    nivel = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+    if not isinstance(nivel, int):
+        nivel = logging.INFO
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(_JsonFormatter())
+    root = logging.getLogger()
+    root.handlers = [handler]
+    root.setLevel(nivel)
+
+
+_configurar_logging()
+logger = logging.getLogger(__name__)
+
+
+def _enmascarar_ref(ref) -> str:
+    texto = str(ref or "")
+    return f"***{texto[-4:]}" if len(texto) >= 4 else "***"
 
 TELEFONO_RE = re.compile(r"^\+?[1-9]\d{6,14}$")
 MAX_ITEMS_POR_PEDIDO = 100
@@ -396,7 +433,7 @@ def enviar_a_whatsapp(cuerpo: dict):
     cuerpo["messaging_product"] = "whatsapp"
 
     if not WHATSAPP_TOKEN or not WHATSAPP_PHONE_NUMBER_ID:
-        print("[AVISO WHATSAPP] Faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en el entorno.")
+        logger.warning("whatsapp_no_configurado token=%s phone_number_id=%s", bool(WHATSAPP_TOKEN), bool(WHATSAPP_PHONE_NUMBER_ID))
         return
 
     url = f"https://graph.facebook.com/{WHATSAPP_VERSION_API}/{WHATSAPP_PHONE_NUMBER_ID}/messages"
@@ -404,9 +441,10 @@ def enviar_a_whatsapp(cuerpo: dict):
     try:
         respuesta = requests.post(url, headers=cabeceras, json=cuerpo, timeout=10)
         if respuesta.status_code >= 400:
-            print("[ERROR WHATSAPP]", respuesta.status_code, respuesta.text)
+            # No registrar respuesta.text: puede traer datos del mensaje/teléfono.
+            logger.error("whatsapp_error status=%s", respuesta.status_code)
     except requests.RequestException as error:
-        print("[ERROR WHATSAPP] No se pudo conectar:", error)
+        logger.error("whatsapp_error_conexion error_tipo=%s", type(error).__name__)
 
 
 def enviar_texto(telefono: str, texto: str):
@@ -457,11 +495,11 @@ def pedir_cobro_codi(pedido: Pedido, bank_account_id: str | None):
         return {"simulado": True}
 
     if not PEY_API_KEY:
-        print("[ERROR PEY] Falta PEY_API_KEY")
+        logger.error("pey_api_key_falta")
         return None
 
     if not bank_account_id:
-        print("[ERROR PEY] Falta bankAccountId de una cuenta ACTIVE en Pey")
+        logger.error("pey_cuenta_activa_falta")
         return None
 
     # REVISAR CON DOCS / PRUEBA REAL DE PEY: Nombres exactos de campos del request
@@ -485,10 +523,14 @@ def pedir_cobro_codi(pedido: Pedido, bank_account_id: str | None):
     except (requests.Timeout, requests.ConnectionError, ValueError) as error:
         # Resultado ambiguo: Pey pudo haber creado el QR. No cancelar el
         # pedido (un pago posterior podría llegar); dejarlo en revisión.
-        print("[ERROR PEY] Resultado ambiguo al crear el cobro:", error)
+        logger.error("pey_cobro_ambiguo error_tipo=%s", type(error).__name__)
         return {"error_transitorio": True}
     except requests.RequestException as error:
-        print("[ERROR PEY] No se pudo crear el cobro:", error)
+        logger.error(
+            "pey_cobro_error status=%s error_tipo=%s",
+            getattr(getattr(error, "response", None), "status_code", ""),
+            type(error).__name__,
+        )
         return None
 
 
@@ -1129,7 +1171,11 @@ def recibir_webhook_pey():
         evento_webhook_id=evento_id,
         payload_raw=cuerpo_crudo.decode("utf-8", errors="replace"),
     )
-    print(f"[PEY] numRef={num_ref} monto={monto} -> {'PAGADO' if pagado else 'RECHAZADO'}: {motivo}")
+    logger.info(
+        "webhook_pey resultado=%s ref=%s",
+        "PAGADO" if pagado else "RECHAZADO",
+        _enmascarar_ref(num_ref),
+    )
     return "OK", 200
 
 
@@ -1291,11 +1337,11 @@ def api_entregar_pedido(pedido_id: int):
 
 
 if __name__ == "__main__":
-    print("=" * 60)
-    print(" Enlace Perfecto - backend iniciando")
-    print(f" MODO_SIMULADO          : {MODO_SIMULADO}")
-    print(f" PEY_API_KEY            : {'configurada' if PEY_API_KEY else 'FALTA'}")
-    print(f" PEY_WEBHOOK_SECRET     : {'configurado' if PEY_WEBHOOK_SECRET else 'PENDIENTE'}")
-    print(f" WhatsApp token         : {'configurado' if WHATSAPP_TOKEN else 'FALTA'}")
-    print("=" * 60)
+    logger.info(
+        "arranque modo_simulado=%s pey_api_key=%s pey_webhook_secret=%s whatsapp_token=%s",
+        MODO_SIMULADO,
+        "configurada" if PEY_API_KEY else "FALTA",
+        "configurado" if PEY_WEBHOOK_SECRET else "PENDIENTE",
+        "configurado" if WHATSAPP_TOKEN else "FALTA",
+    )
     app.run(host="0.0.0.0", port=5000, debug=False)

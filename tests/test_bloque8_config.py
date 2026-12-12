@@ -1,8 +1,12 @@
+import json
+import logging
 import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+
+import backend
 
 RAIZ = Path(__file__).resolve().parents[1]
 
@@ -62,6 +66,28 @@ class TestBloque8ConfigProduccion(unittest.TestCase):
     def test_desarrollo_no_exige_ssl(self):
         resultado = _importar_database({"FLASK_ENV": "development"})
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+
+class TestBloque8Logging(unittest.TestCase):
+    def test_formatter_json(self):
+        registro = logging.LogRecord(
+            name="test",
+            level=logging.INFO,
+            pathname=__file__,
+            lineno=1,
+            msg="hola %s",
+            args=("mundo",),
+            exc_info=None,
+        )
+        carga = json.loads(backend._JsonFormatter().format(registro))
+        self.assertEqual(carga["level"], "INFO")
+        self.assertEqual(carga["msg"], "hola mundo")
+        self.assertIn("ts", carga)
+
+    def test_enmascarar_ref(self):
+        self.assertEqual(backend._enmascarar_ref("123456789"), "***6789")
+        self.assertEqual(backend._enmascarar_ref("ab"), "***")
+        self.assertEqual(backend._enmascarar_ref(None), "***")
 
 
 if __name__ == "__main__":
