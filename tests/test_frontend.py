@@ -19,6 +19,8 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertIn("/tutorial-assets/styles.css", contenido)
         self.assertIn("/tutorial-assets/app.js", contenido)
         self.assertIn('href="/panel"', contenido)
+        self.assertIn("Volver al inicio de sesión", contenido)
+        self.assertIn("← Iniciar sesión", contenido)
 
     def test_alias_app_sirve_html(self):
         with self.client.get("/app") as respuesta:
@@ -45,6 +47,8 @@ class TestFrontendTutorial(unittest.TestCase):
             self.assertEqual(respuesta.status_code, 200)
             contenido = respuesta.get_data(as_text=True)
         self.assertIn("Panel del negocio", contenido)
+        self.assertIn('class="brand" href="/panel"', contenido)
+        self.assertIn('href="/tutorial">Ver tutorial', contenido)
         self.assertIn('id="loginForm"', contenido)
         self.assertIn('id="negocioSelect"', contenido)
         self.assertIn("/tutorial-assets/panel.css", contenido)

@@ -298,6 +298,27 @@ h1 {
   cursor: not-allowed;
 }
 
+.back-to-panel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  margin-top: 16px;
+  padding: 0 26px;
+  border-radius: 20px;
+  border: 2px solid var(--border);
+  background: #fff;
+  color: var(--violet-dark);
+  font-weight: 850;
+  font-size: 1.05rem;
+  text-decoration: none;
+}
+
+.back-to-panel:focus-visible {
+  outline: 4px solid #93c5fd;
+  outline-offset: 3px;
+}
+
 .btn:focus-visible,
 .cta-big:focus-visible,
 .brand:focus-visible {
@@ -356,7 +377,12 @@ footer {
   }
 
   .badge {
-    display: none;
+    padding: 8px 11px;
+    font-size: 0.8rem;
+  }
+
+  .brand {
+    font-size: 0.95rem;
   }
 
   main {
