@@ -8,7 +8,6 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
-import requests
 from dotenv import load_dotenv
 from flask import Flask, g, jsonify, request
 from sqlalchemy import func, select
@@ -19,6 +18,7 @@ from werkzeug.security import check_password_hash
 #CONEXIÓN A BASE DE DATOS
 load_dotenv()
 
+import pey_client
 import whatsapp_client
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
 from database import SessionLocal
@@ -417,49 +417,16 @@ def firma_whatsapp_valida(cuerpo_crudo: bytes, firma_recibida: str | None) -> bo
     return _firma_whatsapp_valida(cuerpo_crudo, firma_recibida, WHATSAPP_APP_SECRET)
 
 
-# COBRO PEY Y CODI 
+# COBRO PEY Y CODI
 def pedir_cobro_codi(pedido: Pedido, bank_account_id: str | None):
-    if MODO_SIMULADO:
-        return {"simulado": True}
-
-    if not PEY_API_KEY:
-        logger.error("pey_api_key_falta")
-        return None
-
-    if not bank_account_id:
-        logger.error("pey_cuenta_activa_falta")
-        return None
-
-    # REVISAR CON DOCS / PRUEBA REAL DE PEY: Nombres exactos de campos del request
-    # (ej. bankAccountId, amount, concept, numRef, expiration) y autenticación.
-    datos = {
-        "bankAccountId": bank_account_id,
-        "amount": float(pedido.importe),
-        "concept": f"Pedido {pedido.folio}",
-        "numRef": pedido.num_ref,
-        "expiration": VIGENCIA_SEGUNDOS,
-    }
-    cabeceras = {
-        "Authorization": f"Bearer {PEY_API_KEY}",
-        "Content-Type": "application/json",
-    }
-
-    try:
-        respuesta = requests.post(PEY_URL_COBRO, headers=cabeceras, json=datos, timeout=15)
-        respuesta.raise_for_status()
-        return respuesta.json()
-    except (requests.Timeout, requests.ConnectionError, ValueError) as error:
-        # Resultado ambiguo: Pey pudo haber creado el QR. No cancelar el
-        # pedido (un pago posterior podría llegar); dejarlo en revisión.
-        logger.error("pey_cobro_ambiguo error_tipo=%s", type(error).__name__)
-        return {"error_transitorio": True}
-    except requests.RequestException as error:
-        logger.error(
-            "pey_cobro_error status=%s error_tipo=%s",
-            getattr(getattr(error, "response", None), "status_code", ""),
-            type(error).__name__,
-        )
-        return None
+    return pey_client.pedir_cobro_codi(
+        pedido,
+        bank_account_id,
+        simulado=MODO_SIMULADO,
+        api_key=PEY_API_KEY,
+        url_cobro=PEY_URL_COBRO,
+        vigencia_segundos=VIGENCIA_SEGUNDOS,
+    )
 
 
 # PEDIDOS Y PAGOS
