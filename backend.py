@@ -602,15 +602,22 @@ def revisar_expiraciones():
     expirados = []
     ahora = datetime.now(timezone.utc)
     with SessionLocal() as db:
+        # FOR UPDATE: serializa con marcar_como_pagado. Si el pago bloqueó la
+        # fila primero, PostgreSQL reevalúa el WHERE al despertar y este
+        # pedido ya no aparece como PENDIENTE.
         pendientes = db.scalars(
-            select(Pedido).where(
+            select(Pedido)
+            .where(
                 Pedido.estado == ESTADO_PENDIENTE,
                 Pedido.expira_en.is_not(None),
                 Pedido.expira_en < ahora,
             )
+            .with_for_update()
         ).all()
 
         for pedido in pendientes:
+            if pedido.estado != ESTADO_PENDIENTE:
+                continue
             anterior = pedido.estado
             pedido.estado = ESTADO_EXPIRADA
             registrar_evento_pedido(

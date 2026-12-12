@@ -350,6 +350,21 @@ class TestPagosCaracterizacion(unittest.TestCase):
             pedido = db.scalar(select(Pedido))
             self.assertEqual(pedido.estado, "CANCELADA")
 
+    def test_revisar_expiraciones_y_pago_posterior_rechazado(self):
+        _, pedido_id = self._crear_negocio_y_pedido(
+            expira_en=_ahora() - timedelta(seconds=1)
+        )
+        backend.revisar_expiraciones()
+
+        self.assertEqual(self._estado_pedido(pedido_id), "EXPIRADA")
+        self.assertEqual(len(self.enviados), 1)
+
+        ok, motivo = backend.marcar_como_pagado(
+            "REF1", "100.00", transaction_id="tx-despues", evento_webhook_id="evt-despues",
+        )
+        self.assertFalse(ok)
+        self.assertIn("EXPIRADA", motivo)
+
     def test_entregar_exige_membresia_del_negocio(self):
         negocio_id, pedido_id = self._crear_negocio_y_pedido(estado="PAGADO")
         with self.Session() as db:
