@@ -11,10 +11,12 @@ from functools import wraps
 
 from flask import abort, g, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+from werkzeug.security import generate_password_hash
 
 from .database import SessionLocal
-from .models import Membresia, Usuario
+from .models import Membresia, Negocio, Usuario
 
 AUTH_TOKEN_SECRET = (
     os.getenv("AUTH_TOKEN_SECRET") or os.getenv("SECRET_KEY", "")
@@ -27,6 +29,60 @@ def _serializer() -> URLSafeTimedSerializer | None:
     if not AUTH_TOKEN_SECRET:
         return None
     return URLSafeTimedSerializer(AUTH_TOKEN_SECRET, salt=NAMESPACE)
+
+
+class RegistroCerradoError(Exception):
+    """Ya existe al menos un usuario: el bootstrap solo permite el primero."""
+
+
+class NegocioDuplicadoError(Exception):
+    """Ya existe un negocio con ese nombre."""
+
+
+def _normalizar_nombre_negocio(nombre: str) -> str:
+    return " ".join(nombre.strip().lower().split())
+
+
+def crear_primer_usuario(session_factory, *, email: str, password: str, nombre_negocio: str):
+    """Crea usuario + negocio + membresía OWNER solo si no hay usuarios.
+
+    Un advisory lock transaccional (PostgreSQL) evita que dos primeros
+    registros concurrentes creen dos cuentas dueñas.
+    """
+    password_hash = generate_password_hash(password)
+    with session_factory() as db:
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:clave)"), {"clave": 987654321})
+
+        if db.scalar(select(Usuario.id).limit(1)) is not None:
+            raise RegistroCerradoError
+
+        usuario = Usuario(email=email, password_hash=password_hash, activo=True)
+        db.add(usuario)
+        db.flush()
+
+        negocio = Negocio(
+            nombre=nombre_negocio.strip(),
+            nombre_normalizado=_normalizar_nombre_negocio(nombre_negocio),
+            activo=True,
+        )
+        db.add(negocio)
+        try:
+            db.flush()
+        except IntegrityError as error:
+            db.rollback()
+            raise NegocioDuplicadoError from error
+
+        db.add(Membresia(
+            usuario_id=usuario.id,
+            negocio_id=negocio.id,
+            rol="OWNER",
+            activa=True,
+        ))
+        db.commit()
+        db.refresh(usuario)
+        db.refresh(negocio)
+        return usuario, negocio
 
 
 def crear_token(usuario_id: int) -> str | None:

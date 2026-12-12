@@ -410,6 +410,45 @@ class TestBloque3Auth(unittest.TestCase):
         )
         self.assertEqual(ajeno.status_code, 403)
 
+    def test_primer_registro_crea_owner_y_luego_se_cierra(self):
+        from werkzeug.security import check_password_hash
+
+        cliente = backend.app.test_client()
+
+        debil = cliente.post("/auth/register", json={
+            "negocio_nombre": "Taquería Luna",
+            "email": "duena@example.com",
+            "password": "debil",
+        })
+        self.assertEqual(debil.status_code, 400)
+
+        creada = cliente.post("/auth/register", json={
+            "negocio_nombre": "Taquería Luna",
+            "email": "Duena@Example.com",
+            "password": "secreto123",
+        })
+        self.assertEqual(creada.status_code, 201, creada.get_json())
+        datos = creada.get_json()
+        self.assertIn("token", datos)
+        self.assertEqual(datos["negocio"]["rol"], "OWNER")
+
+        cabecera = {"Authorization": f"Bearer {datos['token']}"}
+        me = cliente.get("/api/me", headers=cabecera)
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.get_json()["negocios"][0]["nombre"], "Taquería Luna")
+
+        with self.Session() as db:
+            usuario = db.scalar(select(Usuario))
+            self.assertTrue(check_password_hash(usuario.password_hash, "secreto123"))
+            self.assertNotEqual(usuario.password_hash, "secreto123")
+
+        segunda = cliente.post("/auth/register", json={
+            "negocio_nombre": "Otro Negocio",
+            "email": "otra@example.com",
+            "password": "secreto123",
+        })
+        self.assertEqual(segunda.status_code, 409)
+
 
 if __name__ == "__main__":
     unittest.main()

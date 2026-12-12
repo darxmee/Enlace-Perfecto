@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -25,7 +26,14 @@ import enlace_perfecto.services.webhooks as webhook_service
 import enlace_perfecto.clients.pey as pey_client
 import enlace_perfecto.services.whatsapp as whatsapp_service
 import enlace_perfecto.clients.whatsapp as whatsapp_client
-from enlace_perfecto.auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
+from enlace_perfecto.auth import (
+    AUTH_TOKEN_SECRET,
+    NegocioDuplicadoError,
+    RegistroCerradoError,
+    crear_primer_usuario,
+    crear_token,
+    requiere_auth,
+)
 from enlace_perfecto.configuracion import (
     CART_TTL_SECONDS,
     ES_PRODUCCION,
@@ -467,6 +475,56 @@ def recibir_webhook_pey():
         _enmascarar_ref(num_ref),
     )
     return "OK", 200
+
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+@app.route("/auth/register", methods=["POST"])
+@_limite_login
+def api_register_primer_usuario():
+    """Bootstrap del primer inicio: solo si aún no existe ningún usuario."""
+    datos = request.get_json(silent=True) or {}
+    email = str(datos.get("email") or "").strip().lower()
+    password = datos.get("password")
+    nombre_negocio = str(datos.get("negocio_nombre") or "").strip()
+
+    if not EMAIL_RE.fullmatch(email):
+        return jsonify(error="Escribe un correo válido"), 400
+    if (
+        not isinstance(password, str)
+        or len(password) < 10
+        or not any(c.isalpha() for c in password)
+        or not any(c.isdigit() for c in password)
+    ):
+        return jsonify(
+            error="La contraseña debe tener al menos 10 caracteres, con letras y números"
+        ), 400
+    if not (2 <= len(nombre_negocio) <= 150):
+        return jsonify(error="Escribe el nombre de tu negocio"), 400
+
+    try:
+        usuario, negocio = crear_primer_usuario(
+            SessionLocal,
+            email=email,
+            password=password,
+            nombre_negocio=nombre_negocio,
+        )
+    except RegistroCerradoError:
+        return jsonify(
+            error="Ya existe una cuenta. El registro público está deshabilitado; inicia sesión."
+        ), 409
+    except NegocioDuplicadoError:
+        return jsonify(error="Ya existe un negocio con ese nombre"), 409
+
+    token = crear_token(usuario.id)
+    if token is None:
+        return jsonify(error="Autenticación no configurada"), 500
+    return jsonify(
+        token=token,
+        usuario={"id": usuario.id, "email": usuario.email},
+        negocio={"id": negocio.id, "nombre": negocio.nombre, "rol": "OWNER"},
+    ), 201
 
 
 @app.route("/auth/login", methods=["POST"])
