@@ -1,0 +1,68 @@
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[1]
+
+
+def _importar_database(env_extra):
+    env = os.environ.copy()
+    # Aislar de un .env local: load_dotenv() no sobrescribe lo ya presente.
+    env["DATABASE_URL"] = ""
+    env["DB_SSLMODE"] = ""
+    env["DB_ECHO"] = "false"
+    env["FLASK_ENV"] = "development"
+    env.update(env_extra)
+    return subprocess.run(
+        [sys.executable, "-c", "import database; print('ok')"],
+        cwd=RAIZ,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+class TestBloque8ConfigProduccion(unittest.TestCase):
+    def test_produccion_exige_sslmode_en_database_url(self):
+        sin_ssl = _importar_database({
+            "FLASK_ENV": "production",
+            "DATABASE_URL": "postgresql+psycopg://u:p@host:5432/db",
+        })
+        self.assertNotEqual(sin_ssl.returncode, 0)
+        self.assertIn("sslmode", sin_ssl.stderr)
+
+        con_ssl = _importar_database({
+            "FLASK_ENV": "production",
+            "DATABASE_URL": "postgresql+psycopg://u:p@host:5432/db?sslmode=require",
+        })
+        self.assertEqual(con_ssl.returncode, 0, con_ssl.stderr)
+
+    def test_produccion_exige_db_sslmode_por_partes(self):
+        sin_ssl = _importar_database({"FLASK_ENV": "production", "DB_SSLMODE": ""})
+        self.assertNotEqual(sin_ssl.returncode, 0)
+        self.assertIn("DB_SSLMODE", sin_ssl.stderr)
+
+        con_ssl = _importar_database({
+            "FLASK_ENV": "production", "DB_SSLMODE": "verify-full",
+        })
+        self.assertEqual(con_ssl.returncode, 0, con_ssl.stderr)
+
+    def test_produccion_prohibe_db_echo(self):
+        resultado = _importar_database({
+            "FLASK_ENV": "production",
+            "DB_SSLMODE": "require",
+            "DB_ECHO": "true",
+        })
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertIn("DB_ECHO", resultado.stderr)
+
+    def test_desarrollo_no_exige_ssl(self):
+        resultado = _importar_database({"FLASK_ENV": "development"})
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

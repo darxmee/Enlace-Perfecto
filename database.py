@@ -1,11 +1,19 @@
 import os
-from urllib.parse import quote_plus
+from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv
 from sqlalchemy import URL, create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 load_dotenv()
+
+ES_PRODUCCION = os.getenv("FLASK_ENV", "development").lower() in {"production", "prod"}
+SSLMODES_PRODUCCION = {"require", "verify-ca", "verify-full"}
+
+
+def _sslmode_desde_url(url: str) -> str:
+    valores = parse_qs(urlparse(url).query).get("sslmode", [""])
+    return valores[0].strip().lower() if valores else ""
 
 
 class Base(DeclarativeBase):
@@ -22,17 +30,24 @@ def _construir_database_url() -> URL | str:
             database_url_env = database_url_env.replace("postgres://", "postgresql+psycopg://", 1)
         elif database_url_env.startswith("postgresql://") and "+psycopg" not in database_url_env:
             database_url_env = database_url_env.replace("postgresql://", "postgresql+psycopg://", 1)
+        if ES_PRODUCCION and _sslmode_desde_url(database_url_env) not in SSLMODES_PRODUCCION:
+            raise RuntimeError(
+                "En producción DATABASE_URL debe incluir sslmode=require, "
+                "verify-ca o verify-full"
+            )
         return database_url_env
 
 
-    # CAMBIO en .env DB_HOST cuando se suba a la nube
-    # definir DB_SSLMODE=require si la base remota exige SSL.
     db_user = os.getenv("DB_USER", "enlace_app")
     db_password = os.getenv("DB_PASSWORD", "")
     db_host = os.getenv("DB_HOST", "localhost")
     db_port = int(os.getenv("DB_PORT", "5432"))
     db_name = os.getenv("DB_NAME", "enlace_perfecto")
     db_sslmode = os.getenv("DB_SSLMODE", "").strip()
+    if ES_PRODUCCION and db_sslmode.lower() not in SSLMODES_PRODUCCION:
+        raise RuntimeError(
+            "En producción DB_SSLMODE debe ser require, verify-ca o verify-full"
+        )
 
     query_params: dict[str, str] = {}
     if db_sslmode:
@@ -53,6 +68,8 @@ DATABASE_URL = _construir_database_url()
 
 # Cambiar a false para no mostrar las consultas, dejar true para pruebas
 DB_ECHO = os.getenv("DB_ECHO", "false").lower() == "true"
+if ES_PRODUCCION and DB_ECHO:
+    raise RuntimeError("DB_ECHO no puede estar activo en producción (filtraría datos a logs)")
 
 engine = create_engine(
     DATABASE_URL,
