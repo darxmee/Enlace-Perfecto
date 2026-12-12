@@ -19,14 +19,14 @@ from models import Membresia, Usuario
 AUTH_TOKEN_SECRET = (
     os.getenv("AUTH_TOKEN_SECRET") or os.getenv("SECRET_KEY", "")
 ).strip()
-TOKEN_SALT = "enlace-access-v1"
+NAMESPACE = "enlace-access-v1"
 TOKEN_MAX_AGE_SECONDS = 12 * 60 * 60
 
 
 def _serializer() -> URLSafeTimedSerializer | None:
     if not AUTH_TOKEN_SECRET:
         return None
-    return URLSafeTimedSerializer(AUTH_TOKEN_SECRET, salt=TOKEN_SALT)
+    return URLSafeTimedSerializer(AUTH_TOKEN_SECRET, salt=NAMESPACE)
 
 
 def crear_token(usuario_id: int) -> str | None:
