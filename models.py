@@ -287,6 +287,12 @@ class WebhookEvento(Base):
     __table_args__ = (
         UniqueConstraint("proveedor", "evento_id", name="uq_webhook_proveedor_evento"),
         Index("ix_webhook_eventos_recibido_en", "recibido_en"),
+        Index(
+            "ix_webhook_eventos_estado_actualizado",
+            "proveedor",
+            "estado",
+            "actualizado_en",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -296,6 +302,23 @@ class WebhookEvento(Base):
     # SHA-256 del cuerpo recibido. No guardamos el payload completo (puede
     # contener datos personales/de pago y se retenía indefinidamente).
     payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # RECIBIDO -> PROCESANDO -> PROCESADO | ERROR (reintentable).
+    estado: Mapped[str] = mapped_column(
+        String(20), default="RECIBIDO", server_default="RECIBIDO", nullable=False
+    )
+    intentos: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False
+    )
+    error_detalle: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    procesado_en: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    actualizado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
     recibido_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
