@@ -496,7 +496,7 @@ def sacar_url_del_qr(respuesta_pey: dict) -> str | None:
     # REVISAR CON RESPUESTA REAL DE PEY: Deja solo la llave exacta que devuelva Pey.
     for nombre in ("qr_url", "qrUrl", "qrImageUrl", "qr", "imageUrl", "url"):
         valor = respuesta_pey.get(nombre)
-        if isinstance(valor, str) and valor.startswith("http"):
+        if isinstance(valor, str) and valor.startswith("https://"):
             return valor
     return None
 

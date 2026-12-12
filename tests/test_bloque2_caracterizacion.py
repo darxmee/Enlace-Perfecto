@@ -72,6 +72,18 @@ class TestFirmaWhatsapp(unittest.TestCase):
         self.assertEqual(respuesta.status_code, 200)
 
 
+class TestSacarUrlQr(unittest.TestCase):
+    def test_solo_acepta_https(self):
+        self.assertEqual(
+            backend.sacar_url_del_qr({"qr_url": "https://pey.example/qr.png"}),
+            "https://pey.example/qr.png",
+        )
+        self.assertIsNone(
+            backend.sacar_url_del_qr({"qr_url": "http://pey.example/qr.png"})
+        )
+        self.assertIsNone(backend.sacar_url_del_qr({"qr": 12345}))
+
+
 class TestPedirCobroAmbiguo(unittest.TestCase):
     def setUp(self):
         self._orig_key = backend.PEY_API_KEY
