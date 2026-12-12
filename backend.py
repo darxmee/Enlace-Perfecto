@@ -22,6 +22,7 @@ import carrito_service
 import pedidos_service
 import webhook_service
 import pey_client
+import whatsapp_service
 import whatsapp_client
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
 from database import SessionLocal
@@ -401,95 +402,23 @@ def procesar_mensaje_whatsapp(mensaje: dict, phone_number_id: str | None = None)
 
 
 def _procesar_mensaje_whatsapp_interno(mensaje: dict, phone_number_id: str | None = None):
-    telefono = mensaje.get("from")
-    tipo = mensaje.get("type")
-
-    with SessionLocal() as db:
-        negocio = obtener_negocio_para_whatsapp(db, phone_number_id)
-        negocio_id = negocio.id if negocio is not None else None
-
-    if negocio_id is None:
-        if telefono:
-            enviar_texto(telefono, "Por el momento no hay un negocio activo configurado.")
-        return
-
-    if tipo == "order":
-        orden = mensaje.get("order") if isinstance(mensaje.get("order"), dict) else {}
-        productos = orden.get("product_items")
-        if not isinstance(productos, list):
-            productos = []
-        if len(productos) > MAX_ITEMS_POR_PEDIDO:
-            enviar_texto(telefono, "Tu pedido es demasiado grande. Reduce la cantidad de productos e intenta de nuevo.")
-            return
-        items = [
-            {"sku": p.get("product_retailer_id"), "cantidad": p.get("quantity")}
-            for p in productos
-            if isinstance(p, dict)
-        ]
-        with SessionLocal() as db:
-            lineas, total, _ = armar_lineas_desde_bd(db, negocio_id, items)
-
-        if not lineas:
-            enviar_texto(telefono, "No pude reconocer los productos de tu pedido. Intenta de nuevo desde el catálogo.")
-            return
-        if not telefono:
-            return
-
-        token_carrito = _guardar_carrito_pendiente(negocio_id, telefono, lineas, total)
-        texto = "Este es tu pedido:\n\n" + texto_resumen(lineas, total) + "\n\n¿Lo confirmas?"
-        enviar_botones(telefono, texto, [
-            (f"confirmar:{token_carrito}", "Confirmar"),
-            (f"cancelar:{token_carrito}", "Cancelar"),
-        ])
-        return
-
-    if tipo == "interactive":
-        id_boton = mensaje.get("interactive", {}).get("button_reply", {}).get("id")
-        accion, _, token_boton = (
-            id_boton.partition(":") if isinstance(id_boton, str) else ("", "", "")
-        )
-        if accion == "cancelar":
-            estado_cancelacion = _cancelar_carrito(negocio_id, telefono, token_boton)
-            if estado_cancelacion == "ok":
-                enviar_texto(telefono, "Pedido cancelado. Cuando quieras, envía uno nuevo desde el catálogo.")
-            elif estado_cancelacion == "expirado":
-                enviar_texto(telefono, "Tu pedido por confirmar ya expiró. Envía uno nuevo desde el catálogo.")
-            else:
-                enviar_texto(telefono, "No encuentro un pedido por cancelar. Envíalo desde el catálogo.")
-
-        elif accion == "confirmar":
-            estado_carrito, lineas_carrito, total_carrito = _reclamar_carrito(
-                negocio_id, telefono, token_boton
-            )
-            if estado_carrito == "expirado":
-                enviar_texto(telefono, "Tu pedido por confirmar ya expiró. Envía uno nuevo desde el catálogo.")
-                return
-            if estado_carrito != "ok":
-                enviar_texto(telefono, "No encuentro un pedido por confirmar. Envíalo desde el catálogo.")
-                return
-
-            with SessionLocal() as db:
-                validadas = _revalidar_lineas_carrito(db, negocio_id, lineas_carrito)
-            if validadas is None:
-                enviar_texto(telefono, "Algunos productos o precios cambiaron. Envía tu pedido de nuevo desde el catálogo para revisar el total actualizado.")
-                return
-            lineas_carrito, total_carrito = validadas
-
-            pedido_dict, respuesta_pey, _ = crear_orden_y_cobrar(
-                negocio_id=negocio_id,
-                telefono=telefono,
-                lineas=lineas_carrito,
-                total=total_carrito,
-            )
-            if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
-                enviar_texto(telefono, "Recibimos tu pedido y estamos verificando tu cobro. No realices ningún pago todavía; te avisaremos en cuanto esté confirmado.")
-            elif respuesta_pey is None or pedido_dict is None:
-                enviar_texto(telefono, "No pudimos generar tu cobro en este momento. Intenta de nuevo en unos minutos.")
-            else:
-                avisar_cobro_al_cliente(pedido_dict)
-        return
-
-    enviar_texto(telefono, "¡Hola! Para pedir, abre nuestro catálogo, arma tu carrito y envíalo por aquí.")
+    return whatsapp_service.procesar_mensaje_interno(
+        mensaje,
+        phone_number_id=phone_number_id,
+        session_factory=SessionLocal,
+        obtener_negocio_fn=lambda db, pid: obtener_negocio_para_whatsapp(db, pid),
+        armar_lineas_fn=lambda db, nid, items: armar_lineas_desde_bd(db, nid, items),
+        guardar_carrito_fn=lambda nid, tel, lineas, total: _guardar_carrito_pendiente(nid, tel, lineas, total),
+        reclamar_carrito_fn=lambda nid, tel, token: _reclamar_carrito(nid, tel, token),
+        cancelar_carrito_fn=lambda nid, tel, token: _cancelar_carrito(nid, tel, token),
+        revalidar_lineas_fn=lambda db, nid, lineas: _revalidar_lineas_carrito(db, nid, lineas),
+        crear_orden_fn=lambda **kwargs: crear_orden_y_cobrar(**kwargs),
+        avisar_cobro_fn=lambda pedido_dict: avisar_cobro_al_cliente(pedido_dict),
+        enviar_texto_fn=lambda tel, msg: enviar_texto(tel, msg),
+        enviar_botones_fn=lambda tel, txt, bots: enviar_botones(tel, txt, bots),
+        texto_resumen_fn=texto_resumen,
+        max_items=MAX_ITEMS_POR_PEDIDO,
+    )
 
 
 @app.route("/webhooks/pey", methods=["POST"])
