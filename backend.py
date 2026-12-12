@@ -5,7 +5,6 @@ import logging
 import os
 import re
 import secrets
-import sys
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -22,7 +21,15 @@ load_dotenv()
 
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
 from database import SessionLocal
+from logging_config import JsonFormatter as _JsonFormatter
+from logging_config import configurar_logging as _configurar_logging
+from logging_config import enmascarar_ref as _enmascarar_ref
 from rate_limit import decorador_limite_tasa, env_int
+from utilidades import firma_whatsapp_valida as _firma_whatsapp_valida
+from utilidades import parse_id as _parse_id
+from utilidades import sacar_url_del_qr
+from utilidades import serializar_respuesta_pey as _serializar_respuesta_pey
+from utilidades import texto_resumen
 from models import (
     CarritoPendiente,
     CuentaCobro,
@@ -46,39 +53,8 @@ app.config["RATE_LIMIT_ENABLED"] = os.getenv(
 ).lower() in {"1", "true", "yes", "on"}
 
 
-class _JsonFormatter(logging.Formatter):
-    """Logs JSON de una línea: fáciles de enviar a un agregador y de filtrar."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        payload = {
-            "ts": datetime.now(timezone.utc).isoformat(),
-            "level": record.levelname,
-            "logger": record.name,
-            "msg": record.getMessage(),
-        }
-        if record.exc_info and record.exc_info[0] is not None:
-            payload["error"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False, default=str)
-
-
-def _configurar_logging() -> None:
-    nivel = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
-    if not isinstance(nivel, int):
-        nivel = logging.INFO
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(_JsonFormatter())
-    root = logging.getLogger()
-    root.handlers = [handler]
-    root.setLevel(nivel)
-
-
 _configurar_logging()
 logger = logging.getLogger(__name__)
-
-
-def _enmascarar_ref(ref) -> str:
-    texto = str(ref or "")
-    return f"***{texto[-4:]}" if len(texto) >= 4 else "***"
 
 TELEFONO_RE = re.compile(r"^\+?[1-9]\d{6,14}$")
 MAX_ITEMS_POR_PEDIDO = 100
@@ -152,17 +128,6 @@ ESTADO_LISTO = "LISTO"
 ESTADO_ENTREGADO = "ENTREGADO"
 ESTADO_EXPIRADA = "EXPIRADA"
 ESTADO_CANCELADA = "CANCELADA"
-
-def _parse_id(valor) -> int | None:
-    """Acepta solo enteros (o strings de dígitos) como IDs."""
-    if isinstance(valor, bool):
-        return None
-    if isinstance(valor, int):
-        return valor
-    if isinstance(valor, str) and valor.strip().isdigit():
-        return int(valor.strip())
-    return None
-
 
 #AISLAMIENTO POR NEGOCIO
 def obtener_negocio_para_whatsapp(db, phone_number_id: str | None) -> Negocio | None:
@@ -242,14 +207,6 @@ def armar_lineas_desde_bd(db, negocio_id: int, items: list[dict]):
         total += subtotal
 
     return lineas, total.quantize(Decimal("0.01")), desconocidos
-
-
-def texto_resumen(lineas: list[dict], total: Decimal) -> str:
-    renglones = [
-        f"• {l['cantidad']} x {l['nombre']} — ${l['subtotal']:.2f}"
-        for l in lineas
-    ]
-    return "\n".join(renglones) + f"\n\n*Total: ${total:.2f} MXN*"
 
 
 def _hash_token_carrito(token: str) -> str:
@@ -481,12 +438,7 @@ def enviar_imagen(telefono: str, url_imagen: str, pie_de_foto: str):
 
 
 def firma_whatsapp_valida(cuerpo_crudo: bytes, firma_recibida: str | None) -> bool:
-    if not WHATSAPP_APP_SECRET or not firma_recibida:
-        return False
-    esperada = "sha256=" + hmac.new(
-        WHATSAPP_APP_SECRET.encode(), cuerpo_crudo, hashlib.sha256
-    ).hexdigest()
-    return hmac.compare_digest(esperada, firma_recibida)
+    return _firma_whatsapp_valida(cuerpo_crudo, firma_recibida, WHATSAPP_APP_SECRET)
 
 
 # COBRO PEY Y CODI 
@@ -532,28 +484,6 @@ def pedir_cobro_codi(pedido: Pedido, bank_account_id: str | None):
             type(error).__name__,
         )
         return None
-
-
-def sacar_url_del_qr(respuesta_pey: dict) -> str | None:
-    # REVISAR CON RESPUESTA REAL DE PEY: Deja solo la llave exacta que devuelva Pey.
-    for nombre in ("qr_url", "qrUrl", "qrImageUrl", "qr", "imageUrl", "url"):
-        valor = respuesta_pey.get(nombre)
-        if isinstance(valor, str) and valor.startswith("https://"):
-            return valor
-    return None
-
-
-def _serializar_respuesta_pey(respuesta_pey) -> str | None:
-    """Persiste una representación acotada de la respuesta útil para conciliar."""
-    if respuesta_pey is None:
-        return None
-    try:
-        texto = json.dumps(respuesta_pey, ensure_ascii=False, default=str)
-    except (TypeError, ValueError):
-        return None
-    if len(texto) > 20_000:
-        return json.dumps({"truncado": True})
-    return texto
 
 
 # PEDIDOS Y PAGOS
