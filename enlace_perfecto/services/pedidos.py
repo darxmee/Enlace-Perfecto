@@ -13,9 +13,8 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from utilidades import sacar_url_del_qr, serializar_respuesta_pey
-
-from models import (
+from ..utilidades import sacar_url_del_qr, serializar_respuesta_pey
+from ..models import (
     CuentaCobro,
     Membresia,
     Negocio,

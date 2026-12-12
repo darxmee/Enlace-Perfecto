@@ -7,8 +7,8 @@ históricos para preservar compatibilidad con consumidores y pruebas.
 import os
 import re
 
-from auth import AUTH_TOKEN_SECRET
-from rate_limit import env_int
+from .auth import AUTH_TOKEN_SECRET
+from .rate_limit import env_int
 
 # Límites generales de la API.
 MAX_CONTENT_LENGTH = 1_000_000

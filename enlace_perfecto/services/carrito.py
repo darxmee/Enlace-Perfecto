@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
 
-from models import CarritoPendiente, Producto
+from ..models import CarritoPendiente, Producto
 
 
 def hash_token_carrito(token: str) -> str:

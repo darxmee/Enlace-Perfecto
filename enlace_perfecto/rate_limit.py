@@ -14,7 +14,7 @@ from flask import abort, current_app
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
-from models import RateLimitBucket
+from .models import RateLimitBucket
 
 
 def _inicio_ventana(ahora: datetime, ventana_segundos: int) -> datetime:

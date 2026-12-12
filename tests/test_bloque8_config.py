@@ -20,7 +20,7 @@ def _importar_database(env_extra):
     env["FLASK_ENV"] = "development"
     env.update(env_extra)
     return subprocess.run(
-        [sys.executable, "-c", "import database; print('ok')"],
+        [sys.executable, "-c", "import enlace_perfecto.database; print('ok')"],
         cwd=RAIZ,
         env=env,
         capture_output=True,

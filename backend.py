@@ -17,14 +17,14 @@ from werkzeug.security import check_password_hash
 #CONEXIÓN A BASE DE DATOS
 load_dotenv()
 
-import carrito_service
-import pedidos_service
-import webhook_service
-import pey_client
-import whatsapp_service
-import whatsapp_client
-from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
-from configuracion import (
+import enlace_perfecto.services.carrito as carrito_service
+import enlace_perfecto.services.pedidos as pedidos_service
+import enlace_perfecto.services.webhooks as webhook_service
+import enlace_perfecto.clients.pey as pey_client
+import enlace_perfecto.services.whatsapp as whatsapp_service
+import enlace_perfecto.clients.whatsapp as whatsapp_client
+from enlace_perfecto.auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
+from enlace_perfecto.configuracion import (
     CART_TTL_SECONDS,
     ES_PRODUCCION,
     LOGIN_RATE_LIMIT,
@@ -47,18 +47,18 @@ from configuracion import (
     WHATSAPP_VERIFY_TOKEN,
     WHATSAPP_VERSION_API,
 )
-from database import SessionLocal
-from logging_config import JsonFormatter as _JsonFormatter
-from logging_config import configurar_logging as _configurar_logging
-from logging_config import enmascarar_ref as _enmascarar_ref
-from rate_limit import decorador_limite_tasa, env_int
-from utilidades import firma_whatsapp_valida as _firma_whatsapp_valida
-from utilidades import parse_id as _parse_id
-from utilidades import sacar_url_del_qr
-from utilidades import serializar_respuesta_pey as _serializar_respuesta_pey
-from pey_client import leer_datos_del_pago
-from utilidades import texto_resumen
-from models import (
+from enlace_perfecto.database import SessionLocal
+from enlace_perfecto.logging_config import JsonFormatter as _JsonFormatter
+from enlace_perfecto.logging_config import configurar_logging as _configurar_logging
+from enlace_perfecto.logging_config import enmascarar_ref as _enmascarar_ref
+from enlace_perfecto.rate_limit import decorador_limite_tasa, env_int
+from enlace_perfecto.utilidades import firma_whatsapp_valida as _firma_whatsapp_valida
+from enlace_perfecto.utilidades import parse_id as _parse_id
+from enlace_perfecto.utilidades import sacar_url_del_qr
+from enlace_perfecto.utilidades import serializar_respuesta_pey as _serializar_respuesta_pey
+from enlace_perfecto.clients.pey import leer_datos_del_pago
+from enlace_perfecto.utilidades import texto_resumen
+from enlace_perfecto.models import (
     CuentaCobro,
     Membresia,
     Negocio,

@@ -8,8 +8,8 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 import backend
-from database import Base
-from models import (
+from enlace_perfecto.database import Base
+from enlace_perfecto.models import (
     CarritoPendiente,
     CuentaCobro,
     Negocio,

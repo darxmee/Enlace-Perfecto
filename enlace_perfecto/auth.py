@@ -13,8 +13,8 @@ from flask import abort, g, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import select
 
-from database import SessionLocal
-from models import Membresia, Usuario
+from .database import SessionLocal
+from .models import Membresia, Usuario
 
 AUTH_TOKEN_SECRET = (
     os.getenv("AUTH_TOKEN_SECRET") or os.getenv("SECRET_KEY", "")

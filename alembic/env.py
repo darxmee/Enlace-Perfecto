@@ -6,10 +6,10 @@ from sqlalchemy import pool
 from alembic import context
 
 # Modelos de la aplicación: registrarlos para que autogenerate los detecte
-# y reutilizar la misma construcción de URL que database.py.
-import models  # noqa: F401
-from database import DATABASE_URL
-from database import Base
+# y reutilizar la misma construcción de URL que enlace_perfecto/database.py.
+import enlace_perfecto.models  # noqa: F401
+from enlace_perfecto.database import DATABASE_URL
+from enlace_perfecto.database import Base
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

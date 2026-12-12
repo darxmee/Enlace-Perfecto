@@ -9,8 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 import backend
-from database import Base
-from models import CuentaCobro, Negocio, Pedido, Producto, WebhookEvento
+from enlace_perfecto.database import Base
+from enlace_perfecto.models import CuentaCobro, Negocio, Pedido, Producto, WebhookEvento
 
 
 def _ahora():

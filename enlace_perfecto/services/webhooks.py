@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from models import WebhookEvento
+from ..models import WebhookEvento
 
 
 def es_claim_reciente(

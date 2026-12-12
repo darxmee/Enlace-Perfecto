@@ -7,10 +7,10 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from werkzeug.security import generate_password_hash
 
-import auth
 import backend
-from database import Base
-from models import CarritoPendiente, Membresia, Negocio, Pedido, Producto, Usuario
+from enlace_perfecto import auth
+from enlace_perfecto.database import Base
+from enlace_perfecto.models import CarritoPendiente, Membresia, Negocio, Pedido, Producto, Usuario
 
 
 def _ahora():
