@@ -33,6 +33,7 @@ from utilidades import firma_whatsapp_valida as _firma_whatsapp_valida
 from utilidades import parse_id as _parse_id
 from utilidades import sacar_url_del_qr
 from utilidades import serializar_respuesta_pey as _serializar_respuesta_pey
+from pey_client import leer_datos_del_pago
 from utilidades import texto_resumen
 from models import (
     CuentaCobro,
@@ -527,21 +528,6 @@ def recibir_webhook_pey():
         _enmascarar_ref(num_ref),
     )
     return "OK", 200
-
-
-def leer_datos_del_pago(evento: dict, cabeceras: dict):
-    # REVISAR CON PAYLOAD REAL DE PEY: Ajusta las llaves si Pey usa otros nombres.
-    datos = evento.get("data", evento)
-    num_ref = str(datos.get("numRef") or datos.get("num_ref") or "")
-    monto = datos.get("amount") or datos.get("monto")
-    tx_id = datos.get("transactionId") or datos.get("transaction_id") or datos.get("id")
-    evento_id = (
-        cabeceras.get("webhook-id")
-        or evento.get("id")
-        or datos.get("id")
-        or tx_id
-    )
-    return num_ref, monto, tx_id, str(evento_id) if evento_id else None
 
 
 @app.route("/auth/login", methods=["POST"])

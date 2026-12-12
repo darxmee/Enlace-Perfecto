@@ -61,3 +61,18 @@ def pedir_cobro_codi(
             type(error).__name__,
         )
         return None
+
+
+def leer_datos_del_pago(evento: dict, cabeceras: dict):
+    # REVISAR CON PAYLOAD REAL DE PEY: Ajusta las llaves si Pey usa otros nombres.
+    datos = evento.get("data", evento)
+    num_ref = str(datos.get("numRef") or datos.get("num_ref") or "")
+    monto = datos.get("amount") or datos.get("monto")
+    tx_id = datos.get("transactionId") or datos.get("transaction_id") or datos.get("id")
+    evento_id = (
+        cabeceras.get("webhook-id")
+        or evento.get("id")
+        or datos.get("id")
+        or tx_id
+    )
+    return num_ref, monto, tx_id, str(evento_id) if evento_id else None
