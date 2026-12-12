@@ -1,0 +1,40 @@
+# Blueprint de Render (plan gratuito) para hackathon.
+# La BD va en Supabase: pega su connection string directa en DATABASE_URL
+# (debe incluir sslmode=require, p. ej. ...?sslmode=require).
+services:
+  - type: web
+    name: enlace-perfecto
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: GUNICORN_THREADS
+        value: "4"
+      - key: AUTH_TOKEN_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: PEY_API_KEY
+        sync: false
+      - key: PEY_WEBHOOK_SECRET
+        sync: false
+      - key: PEY_URL_COBRO
+        value: https://api.pey.mx/codi/qr
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_VERSION_API
+        value: v26.0
