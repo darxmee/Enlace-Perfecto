@@ -36,3 +36,8 @@ Mandas por WhatsApp "Pago recibido, tu pedido está en preparación".
 
 **#LLENADO DE DATOS**
 como probarlo/instalarlo
+
+## Despliegue gratuito para hackathon
+
+Supabase (PostgreSQL) + Render (plan gratuito) + UptimeRobot cada 5 minutos:
+ver [`docs/deploy-gratuito.md`](docs/deploy-gratuito.md).
