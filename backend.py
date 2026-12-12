@@ -294,7 +294,12 @@ def pedir_cobro_codi(pedido: Pedido, bank_account_id: str | None):
         respuesta = requests.post(PEY_URL_COBRO, headers=cabeceras, json=datos, timeout=15)
         respuesta.raise_for_status()
         return respuesta.json()
-    except (requests.RequestException, ValueError) as error:
+    except (requests.Timeout, requests.ConnectionError, ValueError) as error:
+        # Resultado ambiguo: Pey pudo haber creado el QR. No cancelar el
+        # pedido (un pago posterior podría llegar); dejarlo en revisión.
+        print("[ERROR PEY] Resultado ambiguo al crear el cobro:", error)
+        return {"error_transitorio": True}
+    except requests.RequestException as error:
         print("[ERROR PEY] No se pudo crear el cobro:", error)
         return None
 
@@ -377,6 +382,22 @@ def crear_orden_y_cobrar(negocio_id: int, telefono: str, lineas: list[dict], tot
         respuesta_pey = pedir_cobro_codi(pedido, bank_account_id)
         qr_url = sacar_url_del_qr(respuesta_pey) if isinstance(respuesta_pey, dict) else None
 
+        if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
+            registrar_evento_pedido(
+                db,
+                pedido=pedido,
+                estado_anterior=pedido.estado,
+                estado_nuevo=pedido.estado,
+                detalle="Error transitorio al generar cobro en Pey; pedido en revisión",
+            )
+            db.commit()
+            db.refresh(pedido)
+            return (
+                _serializar_pedido(db, pedido, qr_url=None),
+                respuesta_pey,
+                "Cobro en revisión: no se pudo confirmar la creación del QR",
+            )
+
         if respuesta_pey is None:
             anterior = pedido.estado
             pedido.estado = ESTADO_CANCELADA
@@ -435,11 +456,13 @@ def marcar_como_pagado(
             select(Pedido).where(Pedido.num_ref == num_ref).with_for_update()
         )
         if pedido is None:
-            db.commit()
+            # No persistir el evento: si el pedido aparece después, el
+            # reintento del webhook debe poder procesarse.
+            db.rollback()
             return False, "no existe un pedido con esa referencia"
 
         if pedido.estado != ESTADO_PENDIENTE:
-            db.commit()
+            db.rollback()
             return False, f"el pedido ya estaba {pedido.estado} (se ignora pago repetido)"
 
         ahora = datetime.now(timezone.utc)
@@ -457,12 +480,12 @@ def marcar_como_pagado(
             return False, "el pago llegó después de la vigencia"
 
         if monto_pagado != Decimal(str(pedido.importe)).quantize(Decimal("0.01")):
-            db.commit()
+            db.rollback()
             return False, f"monto distinto (pagó {monto_pagado}, pedido {pedido.importe})"
 
         tx_id_final = transaction_id or f"ref-{num_ref}-{int(ahora.timestamp())}"
         if db.scalar(select(Transaccion.id).where(Transaccion.transaction_id == tx_id_final)) is not None:
-            db.commit()
+            db.rollback()
             return False, "transacción ya registrada previamente"
 
         anterior = pedido.estado
@@ -742,7 +765,9 @@ def procesar_mensaje_whatsapp(mensaje: dict, phone_number_id: str | None = None)
                 lineas=carrito["lineas"],
                 total=carrito["total"],
             )
-            if respuesta_pey is None or pedido_dict is None:
+            if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
+                enviar_texto(telefono, "Recibimos tu pedido y estamos verificando tu cobro. No realices ningún pago todavía; te avisaremos en cuanto esté confirmado.")
+            elif respuesta_pey is None or pedido_dict is None:
                 enviar_texto(telefono, "No pudimos generar tu cobro en este momento. Intenta de nuevo en unos minutos.")
             else:
                 avisar_cobro_al_cliente(pedido_dict)
@@ -864,6 +889,8 @@ def api_crear_orden():
         return jsonify(error="Falta telefono o productos válidos", desconocidos=desconocidos), 400
 
     pedido_dict, respuesta_pey, motivo = crear_orden_y_cobrar(target_negocio_id, telefono, lineas, total)
+    if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
+        return jsonify(error=motivo, pedido=pedido_dict), 502
     if respuesta_pey is None or pedido_dict is None:
         return jsonify(error=motivo), 502
 

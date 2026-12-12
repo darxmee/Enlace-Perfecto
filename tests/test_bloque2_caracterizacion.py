@@ -6,6 +6,9 @@ import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
+
+import requests
 
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
@@ -13,9 +16,12 @@ from sqlalchemy.orm import sessionmaker
 import backend
 from database import Base
 from models import (
+    CuentaCobro,
     Membresia,
     Negocio,
     Pedido,
+    PedidoEvento,
+    Producto,
     Transaccion,
     Usuario,
 )
@@ -64,6 +70,47 @@ class TestFirmaWhatsapp(unittest.TestCase):
             content_type="application/json",
         )
         self.assertEqual(respuesta.status_code, 200)
+
+
+class TestPedirCobroAmbiguo(unittest.TestCase):
+    def setUp(self):
+        self._orig_key = backend.PEY_API_KEY
+        self._orig_simulado = backend.MODO_SIMULADO
+        self._orig_post = requests.post
+        backend.PEY_API_KEY = "test-key"
+        backend.MODO_SIMULADO = False
+        self.pedido = SimpleNamespace(
+            importe=Decimal("100.00"), folio="F-1", num_ref="REF-1"
+        )
+
+    def tearDown(self):
+        backend.PEY_API_KEY = self._orig_key
+        backend.MODO_SIMULADO = self._orig_simulado
+        requests.post = self._orig_post
+
+    def test_timeout_es_transitorio_no_definitivo(self):
+        def post(*a, **kw):
+            raise requests.Timeout("timed out")
+        requests.post = post
+        resultado = backend.pedir_cobro_codi(self.pedido, "bank-1")
+        self.assertEqual(resultado, {"error_transitorio": True})
+
+    def test_error_http_es_definitivo(self):
+        def post(*a, **kw):
+            raise requests.HTTPError("400 Bad Request")
+        requests.post = post
+        self.assertIsNone(backend.pedir_cobro_codi(self.pedido, "bank-1"))
+
+    def test_json_invalido_es_transitorio(self):
+        class RespuestaMala:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                raise ValueError("sin JSON")
+        requests.post = lambda *a, **kw: RespuestaMala()
+        resultado = backend.pedir_cobro_codi(self.pedido, "bank-1")
+        self.assertEqual(resultado, {"error_transitorio": True})
 
 
 @unittest.skipUnless(
@@ -209,6 +256,99 @@ class TestPagosCaracterizacion(unittest.TestCase):
         valida = cliente.post("/webhooks/pey", data=payload, headers=cabeceras)
         self.assertEqual(valida.status_code, 200)
         self.assertEqual(self._estado_pedido(pedido_id), "PAGADO")
+
+    def test_webhook_pedido_inexistente_no_quema_el_evento(self):
+        ok, _ = backend.marcar_como_pagado(
+            "REF-NOPE", "100.00", transaction_id="tx-r", evento_webhook_id="evt-retry",
+        )
+        self.assertFalse(ok)
+
+        negocio_id, _ = self._crear_negocio_y_pedido(num_ref="REF-NOPE")
+        ok, motivo = backend.marcar_como_pagado(
+            "REF-NOPE", "100.00", transaction_id="tx-r", evento_webhook_id="evt-retry",
+        )
+        self.assertTrue(ok, motivo)
+
+    def test_monto_distinto_permite_reintento_con_mismo_evento(self):
+        self._crear_negocio_y_pedido()
+        ok, _ = backend.marcar_como_pagado(
+            "REF1", "99.00", transaction_id="tx-m", evento_webhook_id="evt-m",
+        )
+        self.assertFalse(ok)
+
+        ok, motivo = backend.marcar_como_pagado(
+            "REF1", "100.00", transaction_id="tx-m", evento_webhook_id="evt-m",
+        )
+        self.assertTrue(ok, motivo)
+
+    def _semilla_para_crear_orden(self):
+        with self.Session() as db:
+            negocio = Negocio(
+                nombre="Negocio Cobro", nombre_normalizado="negocio cobro", activo=True,
+            )
+            db.add(negocio)
+            db.flush()
+            db.add(CuentaCobro(
+                negocio_id=negocio.id, bank_account_id="bank-1", estado="ACTIVE",
+            ))
+            producto = Producto(
+                negocio_id=negocio.id, sku="SKU1", nombre="Taco",
+                precio=Decimal("50.00"), activo=True,
+            )
+            db.add(producto)
+            db.commit()
+            db.refresh(negocio)
+            db.refresh(producto)
+            return negocio.id, producto.id
+
+    def test_error_transitorio_deja_pedido_en_revision(self):
+        negocio_id, producto_id = self._semilla_para_crear_orden()
+        original_pedir = backend.pedir_cobro_codi
+        original_simulado = backend.MODO_SIMULADO
+        backend.MODO_SIMULADO = False
+        backend.pedir_cobro_codi = lambda pedido, bank: {"error_transitorio": True}
+        try:
+            pedido_dict, respuesta, _ = backend.crear_orden_y_cobrar(
+                negocio_id,
+                "5219990000000",
+                [{"producto_id": producto_id, "cantidad": 1,
+                  "precio_unitario": Decimal("50.00")}],
+                Decimal("50.00"),
+            )
+        finally:
+            backend.pedir_cobro_codi = original_pedir
+            backend.MODO_SIMULADO = original_simulado
+
+        self.assertEqual(respuesta, {"error_transitorio": True})
+        self.assertEqual(pedido_dict["estado"], "PENDIENTE")
+        with self.Session() as db:
+            detalle = db.scalar(
+                select(PedidoEvento.detalle).order_by(PedidoEvento.id.desc())
+            )
+            self.assertIn("en revisión", detalle)
+
+    def test_error_definitivo_cancela_el_pedido(self):
+        negocio_id, producto_id = self._semilla_para_crear_orden()
+        original_pedir = backend.pedir_cobro_codi
+        original_simulado = backend.MODO_SIMULADO
+        backend.MODO_SIMULADO = False
+        backend.pedir_cobro_codi = lambda pedido, bank: None
+        try:
+            _, respuesta, _ = backend.crear_orden_y_cobrar(
+                negocio_id,
+                "5219990000000",
+                [{"producto_id": producto_id, "cantidad": 1,
+                  "precio_unitario": Decimal("50.00")}],
+                Decimal("50.00"),
+            )
+        finally:
+            backend.pedir_cobro_codi = original_pedir
+            backend.MODO_SIMULADO = original_simulado
+
+        self.assertIsNone(respuesta)
+        with self.Session() as db:
+            pedido = db.scalar(select(Pedido))
+            self.assertEqual(pedido.estado, "CANCELADA")
 
     def test_entregar_exige_membresia_del_negocio(self):
         negocio_id, pedido_id = self._crear_negocio_y_pedido(estado="PAGADO")
