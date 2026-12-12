@@ -324,6 +324,25 @@ class WebhookEvento(Base):
     )
 
 
+# RATE LIMITING por ventana fija, compartido entre workers/replicas.
+class RateLimitBucket(Base):
+    __tablename__ = "rate_limit_buckets"
+    __table_args__ = (
+        UniqueConstraint(
+            "clave_hash", "ventana_inicio", name="uq_rate_limit_clave_ventana"
+        ),
+        Index("ix_rate_limit_ventana_inicio", "ventana_inicio"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # SHA-256 de la clave lógica (p. ej. login:IP:email) para no guardar PII.
+    clave_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    ventana_inicio: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    intentos: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
 # PEDIDOS Y EVENTOS | cambio de estado, registro
 class PedidoEvento(Base):
     """Registra quién realizó un cambio importante en un pedido, estado anterior, estado nuevo y hora del servidor."""
