@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -33,6 +34,13 @@ from models import (
 )
 
 app = Flask(__name__)
+# Los webhooks y la API solo reciben JSON pequeños; limitar el cuerpo
+# evita agotar memoria con cargas gigantes.
+app.config["MAX_CONTENT_LENGTH"] = 1_000_000
+
+TELEFONO_RE = re.compile(r"^\+?[1-9]\d{6,14}$")
+MAX_ITEMS_POR_PEDIDO = 100
+MAX_CANTIDAD_POR_ITEM = 1000
 
 #TRAE DEL ENV DATOS DE PEY
 PEY_API_KEY = os.getenv("PEY_API_KEY", "").strip()
@@ -74,6 +82,17 @@ ESTADO_ENTREGADO = "ENTREGADO"
 ESTADO_EXPIRADA = "EXPIRADA"
 ESTADO_CANCELADA = "CANCELADA"
 
+def _parse_id(valor) -> int | None:
+    """Acepta solo enteros (o strings de dígitos) como IDs."""
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, int):
+        return valor
+    if isinstance(valor, str) and valor.strip().isdigit():
+        return int(valor.strip())
+    return None
+
+
 #AISLAMIENTO POR NEGOCIO
 def obtener_negocio_para_whatsapp(db, phone_number_id: str | None) -> Negocio | None:
     """Identifica el negocio asociado al `phone_number_id` de Meta.
@@ -103,6 +122,9 @@ def obtener_cuenta_cobro_negocio(db, negocio_id: int) -> CuentaCobro | None:
 
 def armar_lineas_desde_bd(db, negocio_id: int, items: list[dict]):
     """Lee productos activos EXCLUSIVAMENTE de `negocio_id` y calcula importes con Decimal."""
+    if not isinstance(items, list):
+        return [], Decimal("0.00"), ["items inválidos"]
+
     productos_bd = db.scalars(
         select(Producto).where(
             Producto.negocio_id == negocio_id,
@@ -117,15 +139,22 @@ def armar_lineas_desde_bd(db, negocio_id: int, items: list[dict]):
     desconocidos = []
     total = Decimal("0.00")
 
-    for item in items:
+    for item in items[:MAX_ITEMS_POR_PEDIDO]:
+        if not isinstance(item, dict):
+            desconocidos.append("item inválido")
+            continue
         raw_ref = str(item.get("sku") or item.get("nombre") or "").strip()
-        try:
-            cantidad = int(item.get("cantidad", 0))
-        except (TypeError, ValueError):
+        cantidad_raw = item.get("cantidad", 0)
+        if isinstance(cantidad_raw, bool):
             cantidad = 0
+        else:
+            try:
+                cantidad = int(cantidad_raw)
+            except (TypeError, ValueError):
+                cantidad = 0
 
         producto = por_sku.get(raw_ref) or por_nombre.get(raw_ref.lower())
-        if producto is None or cantidad <= 0:
+        if producto is None or not (1 <= cantidad <= MAX_CANTIDAD_POR_ITEM):
             desconocidos.append(raw_ref)
             continue
 
@@ -666,10 +695,17 @@ def procesar_mensaje_whatsapp(mensaje: dict, phone_number_id: str | None = None)
         db.commit()
 
     if tipo == "order":
-        productos = mensaje.get("order", {}).get("product_items", [])
+        orden = mensaje.get("order") if isinstance(mensaje.get("order"), dict) else {}
+        productos = orden.get("product_items")
+        if not isinstance(productos, list):
+            productos = []
+        if len(productos) > MAX_ITEMS_POR_PEDIDO:
+            enviar_texto(telefono, "Tu pedido es demasiado grande. Reduce la cantidad de productos e intenta de nuevo.")
+            return
         items = [
             {"sku": p.get("product_retailer_id"), "cantidad": p.get("quantity")}
             for p in productos
+            if isinstance(p, dict)
         ]
         with SessionLocal() as db:
             lineas, total, _ = armar_lineas_desde_bd(db, negocio_id, items)
@@ -796,13 +832,22 @@ def api_login():
 def api_crear_orden():
     datos = request.get_json(silent=True) or {}
     telefono = datos.get("telefono")
-    negocio_id = datos.get("negocio_id")
+    if not isinstance(telefono, str) or not TELEFONO_RE.fullmatch(telefono.strip()):
+        return jsonify(error="telefono inválido"), 400
+    telefono = telefono.strip()
+
+    items = datos.get("items")
+    if (
+        not isinstance(items, list)
+        or not items
+        or len(items) > MAX_ITEMS_POR_PEDIDO
+        or any(not isinstance(item, dict) for item in items)
+    ):
+        return jsonify(error="items inválidos"), 400
+
+    negocio_id = _parse_id(datos.get("negocio_id"))
     if negocio_id is None:
-        return jsonify(error="Falta negocio_id"), 400
-    try:
-        negocio_id = int(negocio_id)
-    except (TypeError, ValueError):
-        return jsonify(error="negocio_id inválido"), 400
+        return jsonify(error="Falta negocio_id o es inválido"), 400
     # El negocio sale de las membresías del usuario autenticado, nunca de
     # una suposición: sin membresía activa no hay acceso (403).
     if negocio_id not in g.negocio_ids:
@@ -812,10 +857,10 @@ def api_crear_orden():
         negocio = db.get(Negocio, negocio_id)
         if negocio is None:
             return jsonify(error="Negocio no encontrado"), 404
-        lineas, total, desconocidos = armar_lineas_desde_bd(db, negocio.id, datos.get("items", []))
+        lineas, total, desconocidos = armar_lineas_desde_bd(db, negocio.id, items)
         target_negocio_id = negocio.id
 
-    if not telefono or not lineas:
+    if not lineas:
         return jsonify(error="Falta telefono o productos válidos", desconocidos=desconocidos), 400
 
     pedido_dict, respuesta_pey, motivo = crear_orden_y_cobrar(target_negocio_id, telefono, lineas, total)
@@ -835,13 +880,18 @@ def api_listar_pedidos():
     # Aislamiento por tenant: solo pedidos de negocios con membresía activa.
     negocio_ids = list(g.negocio_ids)
     if negocio_id_raw:
-        try:
-            negocio_id = int(negocio_id_raw)
-        except ValueError:
+        negocio_id = _parse_id(negocio_id_raw)
+        if negocio_id is None:
             return jsonify(error="negocio_id inválido"), 400
         if negocio_id not in g.negocio_ids:
             return jsonify(error="Sin acceso a este negocio"), 403
         negocio_ids = [negocio_id]
+
+    try:
+        limite = max(1, min(500, int(request.args.get("limit", "100"))))
+        desplazamiento = max(0, int(request.args.get("offset", "0")))
+    except ValueError:
+        return jsonify(error="limit/offset inválidos"), 400
 
     if not negocio_ids:
         return jsonify([])
@@ -851,6 +901,8 @@ def api_listar_pedidos():
             select(Pedido)
             .where(Pedido.negocio_id.in_(negocio_ids))
             .order_by(Pedido.id.desc())
+            .limit(limite)
+            .offset(desplazamiento)
         )
         pedidos_bd = db.scalars(stmt).all()
         lista = [_serializar_pedido(db, p) for p in pedidos_bd]
@@ -865,9 +917,8 @@ def api_entregar_pedido(pedido_id: int):
     # La identidad viene del token; cualquier usuario_id del cuerpo se ignora.
     negocio_id = datos.get("negocio_id")
     if negocio_id is not None:
-        try:
-            negocio_id = int(negocio_id)
-        except (TypeError, ValueError):
+        negocio_id = _parse_id(negocio_id)
+        if negocio_id is None:
             return jsonify(error="negocio_id inválido"), 400
         if negocio_id not in g.negocio_ids:
             return jsonify(error="Sin acceso a este negocio"), 403

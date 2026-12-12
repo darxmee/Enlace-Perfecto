@@ -245,6 +245,118 @@ class TestBloque3Auth(unittest.TestCase):
         self.assertEqual(creada.status_code, 201, creada.get_json())
         self.assertEqual(creada.get_json()["total"], 50.0)
 
+    # --- Bloque 4: validación y límites -----------------------------------
+    def test_crear_orden_rechaza_entradas_invalidas(self):
+        uid = self._usuario("a@example.com")
+        neg = self._negocio_con_membresia(uid)
+        with self.Session() as db:
+            db.add(Producto(
+                negocio_id=neg, sku="SKU1", nombre="Taco", precio=Decimal("25.00"),
+                activo=True,
+            ))
+            db.commit()
+
+        cabecera = self._cabecera("a@example.com")
+        cliente = backend.app.test_client()
+        base = {
+            "telefono": "5219990000000",
+            "negocio_id": neg,
+            "items": [{"sku": "SKU1", "cantidad": 1}],
+        }
+        casos = [
+            {**base, "telefono": "no-soy-numero"},
+            {**base, "telefono": "123"},
+            {**base, "telefono": 5219990000000},
+            {**base, "items": "SKU1"},
+            {**base, "items": ["SKU1"]},
+            {**base, "items": [{"sku": "SKU1", "cantidad": 0}]},
+            {**base, "items": [{"sku": "SKU1", "cantidad": -3}]},
+            {**base, "items": [{"sku": "SKU1", "cantidad": 100000}]},
+            {**base, "items": [{"sku": "SKU1", "cantidad": True}]},
+            {**base, "items": [{"sku": "SKU1", "cantidad": 1}] * 101},
+            {**base, "negocio_id": "no-es-id"},
+            {**base, "negocio_id": 1.5},
+        ]
+        for cuerpo in casos:
+            with self.subTest(cuerpo=str(cuerpo)[:80]):
+                respuesta = cliente.post("/api/orders", json=cuerpo, headers=cabecera)
+                self.assertEqual(respuesta.status_code, 400, respuesta.get_json())
+
+        with self.Session() as db:
+            self.assertEqual(db.scalar(select(Pedido).limit(1)), None)
+
+        # Cantidad como string (formato WhatsApp) sí es válida.
+        valida = cliente.post(
+            "/api/orders",
+            json={**base, "items": [{"sku": "SKU1", "cantidad": "2"}]},
+            headers=cabecera,
+        )
+        self.assertEqual(valida.status_code, 201, valida.get_json())
+
+    def test_armar_lineas_items_no_es_lista(self):
+        uid = self._usuario("a@example.com")
+        neg = self._negocio_con_membresia(uid)
+        with self.Session() as db:
+            lineas, total, desconocidos = backend.armar_lineas_desde_bd(db, neg, "basura")
+        self.assertEqual(lineas, [])
+        self.assertEqual(total, Decimal("0.00"))
+        self.assertTrue(desconocidos)
+
+    def test_listar_pedidos_pagina_y_acota(self):
+        uid = self._usuario("a@example.com")
+        neg = self._negocio_con_membresia(uid)
+        for i in range(3):
+            self._pedido(neg, folio=f"F-{i}")
+
+        cabecera = self._cabecera("a@example.com")
+        cliente = backend.app.test_client()
+
+        pagina = cliente.get("/api/pedidos?limit=2&offset=2", headers=cabecera)
+        self.assertEqual(len(pagina.get_json()), 1)
+
+        acotada = cliente.get("/api/pedidos?limit=99999", headers=cabecera)
+        self.assertEqual(len(acotada.get_json()), 3)
+
+        invalida = cliente.get("/api/pedidos?limit=abc", headers=cabecera)
+        self.assertEqual(invalida.status_code, 400)
+
+    def test_cuerpo_demasiado_grande_es_413(self):
+        self.assertEqual(backend.app.config["MAX_CONTENT_LENGTH"], 1_000_000)
+        respuesta = backend.app.test_client().post(
+            "/auth/login",
+            data="x" * 1_000_001,
+            content_type="application/json",
+        )
+        self.assertEqual(respuesta.status_code, 413)
+
+    def test_whatsapp_order_gigante_se_rechaza(self):
+        backend.carritos_por_confirmar.clear()
+        with self.Session() as db:
+            negocio = Negocio(
+                nombre="Negocio WA",
+                nombre_normalizado="negocio wa",
+                activo=True,
+                whatsapp_phone_number_id="1234567890",
+            )
+            db.add(negocio)
+            db.commit()
+            negocio_id = negocio.id
+
+        mensaje = {
+            "id": "wamid-gigante",
+            "from": "5219990000000",
+            "type": "order",
+            "order": {"product_items": [
+                {"product_retailer_id": "SKU1", "quantity": "1"} for _ in range(101)
+            ]},
+        }
+        backend.procesar_mensaje_whatsapp(mensaje, phone_number_id="1234567890")
+
+        self.assertNotIn(
+            (negocio_id, "5219990000000"), backend.carritos_por_confirmar
+        )
+        self.assertTrue(any("demasiado grande" in texto for _, texto in self.enviados))
+
 
 if __name__ == "__main__":
     unittest.main()
