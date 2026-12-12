@@ -7,11 +7,13 @@ históricas para no romper a los consumidores actuales.
 
 import hashlib
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+
+from utilidades import sacar_url_del_qr, serializar_respuesta_pey
 
 from models import (
     CuentaCobro,
@@ -30,6 +32,7 @@ ESTADO_PAGADO = "PAGADO"
 ESTADO_LISTO = "LISTO"
 ESTADO_ENTREGADO = "ENTREGADO"
 ESTADO_EXPIRADA = "EXPIRADA"
+ESTADO_CANCELADA = "CANCELADA"
 
 
 def obtener_negocio_para_whatsapp(db, phone_number_id: str | None) -> Negocio | None:
@@ -398,3 +401,118 @@ def marcar_como_pagado(
 
     enviar_texto_fn(telefono, f"✅ Pago recibido. Tu pedido {folio} ya está confirmado.")
     return True, "ok"
+
+
+def crear_orden_y_cobrar(
+    session_factory,
+    negocio_id: int,
+    telefono: str,
+    lineas: list[dict],
+    total: Decimal,
+    *,
+    vigencia_segundos: int,
+    simulado: bool,
+    pedir_cobro_fn,
+    generar_folio_fn=None,
+):
+    ahora = datetime.now(timezone.utc)
+    expira = ahora + timedelta(seconds=vigencia_segundos)
+    generar_folio_fn = generar_folio_fn or generar_folio_y_ref
+
+    with session_factory() as db:
+        negocio = db.get(Negocio, negocio_id)
+        if negocio is None or not negocio.activo:
+            return None, None, "Negocio no encontrado o inactivo"
+
+        # Usar únicamente la cuenta activa del propio negocio. Nunca una
+        # cuenta global: un cobro al negocio equivocado es pérdida directa.
+        cuenta = obtener_cuenta_cobro_negocio(db, negocio.id)
+        if cuenta is None and not simulado:
+            return None, None, "Negocio sin cuenta de cobro activa configurada"
+        bank_account_id = cuenta.bank_account_id if cuenta else None
+
+        # El folio se deriva de un conteo: dos creaciones concurrentes pueden
+        # proponer el mismo. La unicidad la impone la BD; reintentamos con
+        # folio/referencia nuevos antes de responder un error.
+        pedido = None
+        for intento in range(3):
+            try:
+                folio, num_ref = generar_folio_fn(db, negocio.id)
+                pedido = Pedido(
+                    negocio_id=negocio.id,
+                    cuenta_cobro_id=cuenta.id if cuenta else None,
+                    folio=folio,
+                    num_ref=num_ref,
+                    telefono_cliente=telefono,
+                    importe=total,
+                    estado=ESTADO_PENDIENTE,
+                    creado_en=ahora,
+                    expira_en=expira,
+                )
+                db.add(pedido)
+                db.flush()
+
+                for item in lineas:
+                    db.add(
+                        PedidoItem(
+                            pedido_id=pedido.id,
+                            producto_id=item["producto_id"],
+                            cantidad=item["cantidad"],
+                            precio_unitario=item["precio_unitario"],
+                        )
+                    )
+
+                registrar_evento_pedido(
+                    db,
+                    pedido=pedido,
+                    estado_anterior=None,
+                    estado_nuevo=ESTADO_PENDIENTE,
+                    detalle="Pedido creado",
+                )
+                db.commit()
+                db.refresh(pedido)
+                break
+            except IntegrityError:
+                db.rollback()
+                pedido = None
+                if intento == 2:
+                    return None, None, "No se pudo asignar un folio único; intenta de nuevo"
+
+        respuesta_pey = pedir_cobro_fn(pedido, bank_account_id)
+        qr_url = sacar_url_del_qr(respuesta_pey) if isinstance(respuesta_pey, dict) else None
+
+        if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
+            registrar_evento_pedido(
+                db,
+                pedido=pedido,
+                estado_anterior=pedido.estado,
+                estado_nuevo=pedido.estado,
+                detalle="Error transitorio al generar cobro en Pey; pedido en revisión",
+            )
+            db.commit()
+            db.refresh(pedido)
+            return (
+                serializar_pedido(db, pedido, qr_url=None),
+                respuesta_pey,
+                "Cobro en revisión: no se pudo confirmar la creación del QR",
+            )
+
+        if respuesta_pey is None:
+            anterior = pedido.estado
+            pedido.estado = ESTADO_CANCELADA
+            registrar_evento_pedido(
+                db,
+                pedido=pedido,
+                estado_anterior=anterior,
+                estado_nuevo=ESTADO_CANCELADA,
+                detalle="Error al generar cobro en Pey",
+            )
+            db.commit()
+            db.refresh(pedido)
+            return pedido, None, "No se pudo generar el cobro en Pey"
+
+        pedido.qr_url = qr_url
+        pedido.pey_respuesta_json = serializar_respuesta_pey(respuesta_pey)
+        db.commit()
+        db.refresh(pedido)
+        return serializar_pedido(db, pedido, qr_url=qr_url), respuesta_pey, "ok"

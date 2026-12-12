@@ -261,106 +261,17 @@ def _generar_folio_y_ref(db, negocio_id: int) -> tuple[str, str]:
 
 
 def crear_orden_y_cobrar(negocio_id: int, telefono: str, lineas: list[dict], total: Decimal):
-    ahora = datetime.now(timezone.utc)
-    expira = ahora + timedelta(seconds=VIGENCIA_SEGUNDOS)
-
-    with SessionLocal() as db:
-        negocio = db.get(Negocio, negocio_id)
-        if negocio is None or not negocio.activo:
-            return None, None, "Negocio no encontrado o inactivo"
-
-        # Usar únicamente la cuenta activa del propio negocio. Nunca una
-        # cuenta global: un cobro al negocio equivocado es pérdida directa.
-        cuenta = obtener_cuenta_cobro_negocio(db, negocio.id)
-        if cuenta is None and not MODO_SIMULADO:
-            return None, None, "Negocio sin cuenta de cobro activa configurada"
-        bank_account_id = cuenta.bank_account_id if cuenta else None
-
-        # El folio se deriva de un conteo: dos creaciones concurrentes pueden
-        # proponer el mismo. La unicidad la impone la BD; reintentamos con
-        # folio/referencia nuevos antes de responder un error.
-        pedido = None
-        for intento in range(3):
-            try:
-                folio, num_ref = _generar_folio_y_ref(db, negocio.id)
-                pedido = Pedido(
-                    negocio_id=negocio.id,
-                    cuenta_cobro_id=cuenta.id if cuenta else None,
-                    folio=folio,
-                    num_ref=num_ref,
-                    telefono_cliente=telefono,
-                    importe=total,
-                    estado=ESTADO_PENDIENTE,
-                    creado_en=ahora,
-                    expira_en=expira,
-                )
-                db.add(pedido)
-                db.flush()
-
-                for item in lineas:
-                    db.add(
-                        PedidoItem(
-                            pedido_id=pedido.id,
-                            producto_id=item["producto_id"],
-                            cantidad=item["cantidad"],
-                            precio_unitario=item["precio_unitario"],
-                        )
-                    )
-
-                registrar_evento_pedido(
-                    db,
-                    pedido=pedido,
-                    estado_anterior=None,
-                    estado_nuevo=ESTADO_PENDIENTE,
-                    detalle="Pedido creado",
-                )
-                db.commit()
-                db.refresh(pedido)
-                break
-            except IntegrityError:
-                db.rollback()
-                pedido = None
-                if intento == 2:
-                    return None, None, "No se pudo asignar un folio único; intenta de nuevo"
-
-        respuesta_pey = pedir_cobro_codi(pedido, bank_account_id)
-        qr_url = sacar_url_del_qr(respuesta_pey) if isinstance(respuesta_pey, dict) else None
-
-        if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
-            registrar_evento_pedido(
-                db,
-                pedido=pedido,
-                estado_anterior=pedido.estado,
-                estado_nuevo=pedido.estado,
-                detalle="Error transitorio al generar cobro en Pey; pedido en revisión",
-            )
-            db.commit()
-            db.refresh(pedido)
-            return (
-                _serializar_pedido(db, pedido, qr_url=None),
-                respuesta_pey,
-                "Cobro en revisión: no se pudo confirmar la creación del QR",
-            )
-
-        if respuesta_pey is None:
-            anterior = pedido.estado
-            pedido.estado = ESTADO_CANCELADA
-            registrar_evento_pedido(
-                db,
-                pedido=pedido,
-                estado_anterior=anterior,
-                estado_nuevo=ESTADO_CANCELADA,
-                detalle="Error al generar cobro en Pey",
-            )
-            db.commit()
-            db.refresh(pedido)
-            return pedido, None, "No se pudo generar el cobro en Pey"
-
-        pedido.qr_url = qr_url
-        pedido.pey_respuesta_json = _serializar_respuesta_pey(respuesta_pey)
-        db.commit()
-        db.refresh(pedido)
-        return _serializar_pedido(db, pedido, qr_url=qr_url), respuesta_pey, "ok"
+    return pedidos_service.crear_orden_y_cobrar(
+        SessionLocal,
+        negocio_id,
+        telefono,
+        lineas,
+        total,
+        vigencia_segundos=VIGENCIA_SEGUNDOS,
+        simulado=MODO_SIMULADO,
+        pedir_cobro_fn=lambda pedido, bank: pedir_cobro_codi(pedido, bank),
+        generar_folio_fn=lambda db, nid: _generar_folio_y_ref(db, nid),
+    )
 
 
 def marcar_como_pagado(
