@@ -44,7 +44,7 @@ jobs:
         run: |
           python -m pip install pip-audit bandit
           pip-audit -r requirements.txt
-          bandit -q backend.py auth.py database.py models.py rate_limit.py
+          bandit -q backend.py auth.py configuracion.py database.py models.py rate_limit.py logging_config.py utilidades.py whatsapp_client.py pey_client.py carrito_service.py pedidos_service.py webhook_service.py whatsapp_service.py
 
   migraciones:
     runs-on: ubuntu-latest
