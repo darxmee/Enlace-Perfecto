@@ -154,50 +154,25 @@ h1 {
   color: var(--muted);
 }
 
-.mode-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  max-width: 560px;
-  margin: 30px auto 0;
-}
-
-.mode-btn {
-  min-height: 72px;
-  border-radius: 22px;
-  border: 2px solid var(--border);
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--ink);
-  font: inherit;
-  font-size: 1.1rem;
-  font-weight: 800;
-  cursor: pointer;
+.cta-big {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
-}
-
-.mode-btn .mode-num {
-  font-size: 0.8rem;
-  font-weight: 900;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--violet);
-}
-
-.mode-btn.active {
-  border-color: transparent;
+  min-height: 72px;
+  margin-top: 30px;
+  padding: 0 36px;
+  border-radius: 22px;
   color: #fff;
   background: linear-gradient(135deg, var(--blue), var(--violet));
   box-shadow: 0 16px 34px rgba(79, 70, 229, 0.35);
+  font-size: 1.15rem;
+  font-weight: 850;
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.mode-btn.active .mode-num {
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
+.cta-big:hover {
+  transform: translateY(-2px);
 }
 
 .card {
@@ -313,8 +288,7 @@ h1 {
   border: 2px solid var(--border);
 }
 
-.btn:hover:not(:disabled),
-.mode-btn:hover {
+.btn:hover:not(:disabled) {
   transform: translateY(-2px);
 }
 
@@ -324,7 +298,7 @@ h1 {
 }
 
 .btn:focus-visible,
-.mode-btn:focus-visible,
+.cta-big:focus-visible,
 .brand:focus-visible {
   outline: 4px solid #93c5fd;
   outline-offset: 3px;
@@ -388,7 +362,6 @@ footer {
     padding-inline: 16px;
   }
 
-  .mode-switch,
   .tutorial-actions,
   .features {
     grid-template-columns: 1fr;

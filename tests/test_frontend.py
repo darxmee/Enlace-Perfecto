@@ -12,8 +12,10 @@ class TestFrontendTutorial(unittest.TestCase):
             self.assertEqual(respuesta.status_code, 200)
             self.assertIn("text/html", respuesta.content_type)
             contenido = respuesta.get_data(as_text=True)
-        self.assertIn("Pide por WhatsApp", contenido)
-        self.assertIn("Paga con CoDi", contenido)
+        self.assertIn("Tu cliente pide por WhatsApp", contenido)
+        self.assertIn("Tú cobras con CoDi", contenido)
+        self.assertNotIn("Soy cliente", contenido)
+        self.assertNotIn("Soy negocio", contenido)
         self.assertIn("/tutorial-assets/styles.css", contenido)
         self.assertIn("/tutorial-assets/app.js", contenido)
 
@@ -32,9 +34,10 @@ class TestFrontendTutorial(unittest.TestCase):
         with self.client.get("/tutorial-assets/app.js") as js:
             self.assertEqual(js.status_code, 200)
             contenido_js = js.get_data(as_text=True)
-        self.assertIn("Abre el catálogo", contenido_js)
+        self.assertIn("Tu cliente pide en WhatsApp", contenido_js)
         self.assertIn("Paga con QR CoDi", contenido_js)
-        self.assertIn("Prepara y entrega", contenido_js)
+        self.assertIn("Tú preparas y entregas", contenido_js)
+        self.assertNotIn("btnCliente", contenido_js)
 
 
 if __name__ == "__main__":
