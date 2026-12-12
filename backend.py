@@ -370,103 +370,15 @@ def marcar_como_pagado(
     evento_webhook_id: str | None = None,
     payload_raw: str | None = None,
 ):
-    try:
-        monto_pagado = Decimal(str(monto_raw)).quantize(Decimal("0.01"))
-    except (InvalidOperation, TypeError, ValueError):
-        return False, "el monto del aviso no es válido"
-
-    with SessionLocal() as db:
-        if evento_webhook_id:
-            ya_existe = db.scalar(
-                select(WebhookEvento.id).where(
-                    WebhookEvento.proveedor == "pey",
-                    WebhookEvento.evento_id == evento_webhook_id,
-                )
-            )
-            if ya_existe is not None:
-                return False, "evento de webhook repetido (ignorado)"
-
-            db.add(
-                WebhookEvento(
-                    proveedor="pey",
-                    evento_id=evento_webhook_id,
-                    tipo_evento="codi.qr.payment_received",
-                    # Solo huella del cuerpo: el payload completo no se persiste.
-                    payload_hash=(
-                        hashlib.sha256(payload_raw.encode()).hexdigest()
-                        if payload_raw
-                        else None
-                    ),
-                )
-            )
-            try:
-                db.flush()
-            except IntegrityError:
-                db.rollback()
-                return False, "evento repetido por concurrencia"
-
-        pedido = db.scalar(
-            select(Pedido).where(Pedido.num_ref == num_ref).with_for_update()
-        )
-        if pedido is None:
-            # No persistir el evento: si el pedido aparece después, el
-            # reintento del webhook debe poder procesarse.
-            db.rollback()
-            return False, "no existe un pedido con esa referencia"
-
-        if pedido.estado != ESTADO_PENDIENTE:
-            db.rollback()
-            return False, f"el pedido ya estaba {pedido.estado} (se ignora pago repetido)"
-
-        ahora = datetime.now(timezone.utc)
-        if pedido.expira_en and ahora > pedido.expira_en:
-            anterior = pedido.estado
-            pedido.estado = ESTADO_EXPIRADA
-            registrar_evento_pedido(
-                db,
-                pedido=pedido,
-                estado_anterior=anterior,
-                estado_nuevo=ESTADO_EXPIRADA,
-                detalle="Pago recibido fuera de vigencia",
-            )
-            db.commit()
-            return False, "el pago llegó después de la vigencia"
-
-        if monto_pagado != Decimal(str(pedido.importe)).quantize(Decimal("0.01")):
-            db.rollback()
-            return False, f"monto distinto (pagó {monto_pagado}, pedido {pedido.importe})"
-
-        tx_id_final = transaction_id or f"ref-{num_ref}-{int(ahora.timestamp())}"
-        if db.scalar(select(Transaccion.id).where(Transaccion.transaction_id == tx_id_final)) is not None:
-            db.rollback()
-            return False, "transacción ya registrada previamente"
-
-        anterior = pedido.estado
-        pedido.estado = ESTADO_PAGADO
-        pedido.pagado_en = ahora
-
-        db.add(
-            Transaccion(
-                pedido_id=pedido.id,
-                transaction_id=tx_id_final,
-                importe=monto_pagado,
-                fecha_pago=ahora,
-            )
-        )
-        registrar_evento_pedido(
-            db,
-            pedido=pedido,
-            estado_anterior=anterior,
-            estado_nuevo=ESTADO_PAGADO,
-            detalle=f"Pago confirmado (tx={tx_id_final})",
-        )
-        db.commit()
-
-        telefono = pedido.telefono_cliente
-        folio = pedido.folio
-
-    enviar_texto(telefono, f"✅ Pago recibido. Tu pedido {folio} ya está confirmado.")
-    return True, "ok"
+    return pedidos_service.marcar_como_pagado(
+        SessionLocal,
+        num_ref,
+        monto_raw,
+        transaction_id=transaction_id,
+        evento_webhook_id=evento_webhook_id,
+        payload_raw=payload_raw,
+        enviar_texto_fn=enviar_texto,
+    )
 
 
 def marcar_como_entregado(pedido_id: int, usuario_id: int, negocio_id: int | None = None):
