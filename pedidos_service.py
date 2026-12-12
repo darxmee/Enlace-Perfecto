@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 
 from models import (
     CuentaCobro,
+    Membresia,
     Negocio,
     Pedido,
     PedidoEvento,
@@ -21,6 +22,9 @@ from models import (
 )
 
 ESTADO_PENDIENTE = "PENDIENTE"
+ESTADO_PAGADO = "PAGADO"
+ESTADO_LISTO = "LISTO"
+ESTADO_ENTREGADO = "ENTREGADO"
 ESTADO_EXPIRADA = "EXPIRADA"
 
 
@@ -238,3 +242,46 @@ def avisar_cobro_al_cliente(
         enviar_imagen_fn(pedido_dict["telefono"], pedido_dict["qr_url"], mensaje)
     else:
         enviar_texto_fn(pedido_dict["telefono"], mensaje + "\nRevisa la notificación CoDi en tu banca móvil.")
+
+
+def marcar_como_entregado(
+    session_factory, pedido_id: int, usuario_id: int, negocio_id: int | None = None
+):
+    """Marca entregado verificando pertenencia al negocio y membresía activa (OWNER o WORKER)."""
+    with session_factory() as db:
+        pedido = db.scalar(
+            select(Pedido).where(Pedido.id == pedido_id).with_for_update()
+        )
+        if pedido is None:
+            return False, "Pedido no encontrado", None
+
+        if negocio_id is not None and pedido.negocio_id != negocio_id:
+            return False, "El pedido no pertenece al negocio indicado", None
+
+        membresia = db.scalar(
+            select(Membresia).where(
+                Membresia.usuario_id == usuario_id,
+                Membresia.negocio_id == pedido.negocio_id,
+                Membresia.activa.is_(True),
+            )
+        )
+        if membresia is None:
+            return False, "Usuario sin membresía activa en este negocio", None
+
+        if pedido.estado not in (ESTADO_PAGADO, ESTADO_LISTO):
+            return False, f"No se puede entregar un pedido en estado {pedido.estado}", None
+
+        anterior = pedido.estado
+        pedido.estado = ESTADO_ENTREGADO
+        registrar_evento_pedido(
+            db,
+            pedido=pedido,
+            estado_anterior=anterior,
+            estado_nuevo=ESTADO_ENTREGADO,
+            usuario_id=usuario_id,
+            membresia_id=membresia.id,
+            detalle=f"Entregado por usuario #{usuario_id} ({membresia.rol})",
+        )
+        db.commit()
+        db.refresh(pedido)
+        return True, "ok", serializar_pedido(db, pedido)
