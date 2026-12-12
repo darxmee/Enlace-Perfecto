@@ -8,14 +8,16 @@ from decimal import Decimal, InvalidOperation
 
 import requests
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request
-from sqlalchemy import select
+from flask import Flask, g, jsonify, request
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from standardwebhooks import Webhook
+from werkzeug.security import check_password_hash
 
 #CONEXIÓN A BASE DE DATOS
 load_dotenv()
 
+from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
 from database import SessionLocal
 from models import (
     CuentaCobro,
@@ -26,6 +28,7 @@ from models import (
     PedidoItem,
     Producto,
     Transaccion,
+    Usuario,
     WebhookEvento,
 )
 
@@ -51,6 +54,8 @@ MODO_SIMULADO = os.getenv("MODO_SIMULADO", "false").lower() == "true"
 ES_PRODUCCION = os.getenv("FLASK_ENV", "development").lower() in {"production", "prod"}
 if MODO_SIMULADO and ES_PRODUCCION:
     raise RuntimeError("MODO_SIMULADO no puede estar activo en producción")
+if ES_PRODUCCION and not AUTH_TOKEN_SECRET:
+    raise RuntimeError("AUTH_TOKEN_SECRET o SECRET_KEY es requerido en producción")
 
 
 VIGENCIA_SEGUNDOS = int(os.getenv("VIGENCIA_SEGUNDOS", "600"))
@@ -759,18 +764,52 @@ def leer_datos_del_pago(evento: dict, cabeceras: dict):
     return num_ref, monto, tx_id, str(evento_id) if evento_id else None
 
 
+@app.route("/auth/login", methods=["POST"])
+def api_login():
+    datos = request.get_json(silent=True) or {}
+    email = str(datos.get("email") or "").strip().lower()
+    password = datos.get("password")
+    if not email or not isinstance(password, str) or not password:
+        return jsonify(error="Credenciales inválidas"), 401
+
+    with SessionLocal() as db:
+        usuario = db.scalar(
+            select(Usuario).where(func.lower(Usuario.email) == email)
+        )
+        if (
+            usuario is None
+            or not usuario.activo
+            or not check_password_hash(usuario.password_hash, password)
+        ):
+            return jsonify(error="Credenciales inválidas"), 401
+        token = crear_token(usuario.id)
+        if token is None:
+            return jsonify(error="Autenticación no configurada"), 500
+        return jsonify(
+            token=token,
+            usuario={"id": usuario.id, "email": usuario.email},
+        ), 200
+
+
 @app.route("/api/orders", methods=["POST"])
+@requiere_auth
 def api_crear_orden():
     datos = request.get_json(silent=True) or {}
     telefono = datos.get("telefono")
     negocio_id = datos.get("negocio_id")
+    if negocio_id is None:
+        return jsonify(error="Falta negocio_id"), 400
+    try:
+        negocio_id = int(negocio_id)
+    except (TypeError, ValueError):
+        return jsonify(error="negocio_id inválido"), 400
+    # El negocio sale de las membresías del usuario autenticado, nunca de
+    # una suposición: sin membresía activa no hay acceso (403).
+    if negocio_id not in g.negocio_ids:
+        return jsonify(error="Sin acceso a este negocio"), 403
 
     with SessionLocal() as db:
-        negocio = (
-            db.get(Negocio, int(negocio_id))
-            if negocio_id is not None
-            else obtener_negocio_para_whatsapp(db, None)
-        )
+        negocio = db.get(Negocio, negocio_id)
         if negocio is None:
             return jsonify(error="Negocio no encontrado"), 404
         lineas, total, desconocidos = armar_lineas_desde_bd(db, negocio.id, datos.get("items", []))
@@ -788,18 +827,31 @@ def api_crear_orden():
 
 
 @app.route("/api/pedidos", methods=["GET"])
+@requiere_auth
 def api_listar_pedidos():
     revisar_expiraciones()
     negocio_id_raw = request.args.get("negocio_id")
 
-    with SessionLocal() as db:
-        stmt = select(Pedido).order_by(Pedido.id.desc())
-        if negocio_id_raw:
-            try:
-                stmt = stmt.where(Pedido.negocio_id == int(negocio_id_raw))
-            except ValueError:
-                return jsonify(error="negocio_id inválido"), 400
+    # Aislamiento por tenant: solo pedidos de negocios con membresía activa.
+    negocio_ids = list(g.negocio_ids)
+    if negocio_id_raw:
+        try:
+            negocio_id = int(negocio_id_raw)
+        except ValueError:
+            return jsonify(error="negocio_id inválido"), 400
+        if negocio_id not in g.negocio_ids:
+            return jsonify(error="Sin acceso a este negocio"), 403
+        negocio_ids = [negocio_id]
 
+    if not negocio_ids:
+        return jsonify([])
+
+    with SessionLocal() as db:
+        stmt = (
+            select(Pedido)
+            .where(Pedido.negocio_id.in_(negocio_ids))
+            .order_by(Pedido.id.desc())
+        )
         pedidos_bd = db.scalars(stmt).all()
         lista = [_serializar_pedido(db, p) for p in pedidos_bd]
 
@@ -807,17 +859,23 @@ def api_listar_pedidos():
 
 
 @app.route("/api/pedidos/<int:pedido_id>/entregar", methods=["POST"])
+@requiere_auth
 def api_entregar_pedido(pedido_id: int):
     datos = request.get_json(silent=True) or {}
-    usuario_id = datos.get("usuario_id")
+    # La identidad viene del token; cualquier usuario_id del cuerpo se ignora.
     negocio_id = datos.get("negocio_id")
-    if not usuario_id:
-        return jsonify(error="Falta usuario_id"), 400
+    if negocio_id is not None:
+        try:
+            negocio_id = int(negocio_id)
+        except (TypeError, ValueError):
+            return jsonify(error="negocio_id inválido"), 400
+        if negocio_id not in g.negocio_ids:
+            return jsonify(error="Sin acceso a este negocio"), 403
 
     ok, motivo, pedido_dict = marcar_como_entregado(
         pedido_id=pedido_id,
-        usuario_id=int(usuario_id),
-        negocio_id=int(negocio_id) if negocio_id is not None else None,
+        usuario_id=g.usuario_id,
+        negocio_id=negocio_id,
     )
     if not ok:
         return jsonify(error=motivo), 400
