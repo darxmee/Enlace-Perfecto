@@ -3,7 +3,6 @@ import hmac
 import json
 import logging
 import os
-import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -25,6 +24,29 @@ import pey_client
 import whatsapp_service
 import whatsapp_client
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
+from configuracion import (
+    CART_TTL_SECONDS,
+    ES_PRODUCCION,
+    LOGIN_RATE_LIMIT,
+    LOGIN_RATE_WINDOW_SECONDS,
+    MAX_CANTIDAD_POR_ITEM,
+    MAX_CONTENT_LENGTH,
+    MAX_ITEMS_POR_PEDIDO,
+    MODO_SIMULADO,
+    ORDER_RATE_LIMIT,
+    ORDER_RATE_WINDOW_SECONDS,
+    PEY_API_KEY,
+    PEY_URL_COBRO,
+    PEY_WEBHOOK_SECRET,
+    RATE_LIMIT_ENABLED,
+    TELEFONO_RE,
+    VIGENCIA_SEGUNDOS,
+    WHATSAPP_APP_SECRET,
+    WHATSAPP_PHONE_NUMBER_ID,
+    WHATSAPP_TOKEN,
+    WHATSAPP_VERIFY_TOKEN,
+    WHATSAPP_VERSION_API,
+)
 from database import SessionLocal
 from logging_config import JsonFormatter as _JsonFormatter
 from logging_config import configurar_logging as _configurar_logging
@@ -52,51 +74,12 @@ from models import (
 app = Flask(__name__)
 # Los webhooks y la API solo reciben JSON pequeños; limitar el cuerpo
 # evita agotar memoria con cargas gigantes.
-app.config["MAX_CONTENT_LENGTH"] = 1_000_000
-app.config["RATE_LIMIT_ENABLED"] = os.getenv(
-    "RATE_LIMIT_ENABLED", "true"
-).lower() in {"1", "true", "yes", "on"}
+app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
+app.config["RATE_LIMIT_ENABLED"] = RATE_LIMIT_ENABLED
 
 
 _configurar_logging()
 logger = logging.getLogger(__name__)
-
-TELEFONO_RE = re.compile(r"^\+?[1-9]\d{6,14}$")
-MAX_ITEMS_POR_PEDIDO = 100
-MAX_CANTIDAD_POR_ITEM = 1000
-
-#TRAE DEL ENV DATOS DE PEY
-PEY_API_KEY = os.getenv("PEY_API_KEY", "").strip()
-#FALTA EN EL ENV necesita el URL
-PEY_WEBHOOK_SECRET = os.getenv("PEY_WEBHOOK_SECRET", "").strip()
-PEY_URL_COBRO = os.getenv("PEY_URL_COBRO", "https://api.pey.mx/codi/qr").strip()
-
-#TRAE DEL ENV DATOS DE META
-WHATSAPP_TOKEN = os.getenv("WHATSAPP_TOKEN", "").strip()
-WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
-WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "").strip()
-WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "").strip()
-# ACTUALIZAR ANTES DE ENERO 2027
-WHATSAPP_VERSION_API = os.getenv("WHATSAPP_VERSION_API", "v26.0").strip()
-
-# MODO_SIMULADO evita llamar a Pey, pero nunca debe activarse en producción:
-# permitiría crear pedidos sin un cobro real asociado.
-MODO_SIMULADO = os.getenv("MODO_SIMULADO", "false").lower() == "true"
-ES_PRODUCCION = os.getenv("FLASK_ENV", "development").lower() in {"production", "prod"}
-if MODO_SIMULADO and ES_PRODUCCION:
-    raise RuntimeError("MODO_SIMULADO no puede estar activo en producción")
-if ES_PRODUCCION and not AUTH_TOKEN_SECRET:
-    raise RuntimeError("AUTH_TOKEN_SECRET o SECRET_KEY es requerido en producción")
-
-
-VIGENCIA_SEGUNDOS = int(os.getenv("VIGENCIA_SEGUNDOS", "600"))
-# Tiempo para que el cliente confirme el carrito mostrado por WhatsApp.
-CART_TTL_SECONDS = int(os.getenv("CART_TTL_SECONDS", str(VIGENCIA_SEGUNDOS)))
-
-LOGIN_RATE_LIMIT = env_int("LOGIN_RATE_LIMIT", 5)
-LOGIN_RATE_WINDOW_SECONDS = env_int("LOGIN_RATE_WINDOW_SECONDS", 60)
-ORDER_RATE_LIMIT = env_int("ORDER_RATE_LIMIT", 60)
-ORDER_RATE_WINDOW_SECONDS = env_int("ORDER_RATE_WINDOW_SECONDS", 3600)
 
 
 def _clave_rate_login() -> str:
