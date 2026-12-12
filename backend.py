@@ -289,6 +289,16 @@ def marcar_como_entregado(pedido_id: int, usuario_id: int, negocio_id: int | Non
     )
 
 
+def marcar_como_listo(pedido_id: int, usuario_id: int, negocio_id: int | None = None):
+    return pedidos_service.marcar_como_listo(
+        SessionLocal,
+        pedido_id,
+        usuario_id,
+        negocio_id,
+        enviar_texto_fn=enviar_texto,
+    )
+
+
 def revisar_expiraciones():
     return pedidos_service.revisar_expiraciones(SessionLocal, enviar_texto)
 
@@ -482,6 +492,30 @@ def api_login():
         ), 200
 
 
+@app.route("/api/me", methods=["GET"])
+@requiere_auth
+def api_me():
+    with SessionLocal() as db:
+        usuario = db.get(Usuario, g.usuario_id)
+        if usuario is None:
+            return jsonify(error="Sesión inválida"), 401
+        negocios = []
+        if g.negocio_ids:
+            filas = db.scalars(
+                select(Negocio)
+                .where(Negocio.id.in_(list(g.negocio_ids)))
+                .order_by(Negocio.nombre)
+            ).all()
+            negocios = [
+                {"id": n.id, "nombre": n.nombre, "rol": g.negocio_ids.get(n.id)}
+                for n in filas
+            ]
+        return jsonify(
+            usuario={"id": usuario.id, "email": usuario.email, "nombre": usuario.nombre},
+            negocios=negocios,
+        ), 200
+
+
 @app.route("/api/orders", methods=["POST"])
 @requiere_auth
 @_limite_ordenes
@@ -568,20 +602,47 @@ def api_listar_pedidos():
     return jsonify(lista)
 
 
+def _negocio_id_desde_body(datos: dict):
+    """Valida el negocio opcional del cuerpo contra las membresías del token."""
+    crudo = datos.get("negocio_id")
+    if crudo is None:
+        return None, None
+    negocio_id = _parse_id(crudo)
+    if negocio_id is None:
+        return None, (jsonify(error="negocio_id inválido"), 400)
+    if negocio_id not in g.negocio_ids:
+        return None, (jsonify(error="Sin acceso a este negocio"), 403)
+    return negocio_id, None
+
+
 @app.route("/api/pedidos/<int:pedido_id>/entregar", methods=["POST"])
 @requiere_auth
 def api_entregar_pedido(pedido_id: int):
     datos = request.get_json(silent=True) or {}
     # La identidad viene del token; cualquier usuario_id del cuerpo se ignora.
-    negocio_id = datos.get("negocio_id")
-    if negocio_id is not None:
-        negocio_id = _parse_id(negocio_id)
-        if negocio_id is None:
-            return jsonify(error="negocio_id inválido"), 400
-        if negocio_id not in g.negocio_ids:
-            return jsonify(error="Sin acceso a este negocio"), 403
+    negocio_id, error = _negocio_id_desde_body(datos)
+    if error is not None:
+        return error
 
     ok, motivo, pedido_dict = marcar_como_entregado(
+        pedido_id=pedido_id,
+        usuario_id=g.usuario_id,
+        negocio_id=negocio_id,
+    )
+    if not ok:
+        return jsonify(error=motivo), 400
+    return jsonify(pedido=pedido_dict), 200
+
+
+@app.route("/api/pedidos/<int:pedido_id>/listo", methods=["POST"])
+@requiere_auth
+def api_marcar_listo_pedido(pedido_id: int):
+    datos = request.get_json(silent=True) or {}
+    negocio_id, error = _negocio_id_desde_body(datos)
+    if error is not None:
+        return error
+
+    ok, motivo, pedido_dict = marcar_como_listo(
         pedido_id=pedido_id,
         usuario_id=g.usuario_id,
         negocio_id=negocio_id,

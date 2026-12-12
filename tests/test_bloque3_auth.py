@@ -359,6 +359,57 @@ class TestBloque3Auth(unittest.TestCase):
             ))
         self.assertTrue(any("demasiado grande" in texto for _, texto in self.enviados))
 
+    # --- Panel: /api/me y marcar listo --------------------------------------
+    def test_me_lista_solo_negocios_con_membresia_activa(self):
+        uid = self._usuario("a@example.com")
+        neg_activo = self._negocio_con_membresia(uid, rol="OWNER", activa=True)
+        self._negocio_con_membresia(uid, activa=False)
+
+        cabecera = self._cabecera("a@example.com")
+        respuesta = backend.app.test_client().get("/api/me", headers=cabecera)
+        self.assertEqual(respuesta.status_code, 200, respuesta.get_json())
+        datos = respuesta.get_json()
+        self.assertEqual(datos["usuario"]["email"], "a@example.com")
+        self.assertEqual([n["id"] for n in datos["negocios"]], [neg_activo])
+        self.assertEqual(datos["negocios"][0]["rol"], "OWNER")
+
+        sin_token = backend.app.test_client().get("/api/me")
+        self.assertEqual(sin_token.status_code, 401)
+
+    def test_listo_pasa_pagado_a_listo_y_avisa(self):
+        uid = self._usuario("a@example.com")
+        neg = self._negocio_con_membresia(uid)
+        otro = self._negocio_con_membresia(None)
+        pedido_pagado = self._pedido(neg, folio="F-LISTO", estado="PAGADO")
+        pedido_pendiente = self._pedido(neg, folio="F-PEND", estado="PENDIENTE")
+        pedido_ajeno = self._pedido(otro, folio="F-AJENO", estado="PAGADO")
+
+        cabecera = self._cabecera("a@example.com")
+        cliente = backend.app.test_client()
+
+        listo = cliente.post(
+            f"/api/pedidos/{pedido_pagado}/listo",
+            json={"negocio_id": neg},
+            headers=cabecera,
+        )
+        self.assertEqual(listo.status_code, 200, listo.get_json())
+        self.assertEqual(listo.get_json()["pedido"]["estado"], "LISTO")
+        self.assertTrue(any("está listo" in texto for _, texto in self.enviados))
+
+        pendiente = cliente.post(
+            f"/api/pedidos/{pedido_pendiente}/listo",
+            json={"negocio_id": neg},
+            headers=cabecera,
+        )
+        self.assertEqual(pendiente.status_code, 400)
+
+        ajeno = cliente.post(
+            f"/api/pedidos/{pedido_ajeno}/listo",
+            json={"negocio_id": otro},
+            headers=cabecera,
+        )
+        self.assertEqual(ajeno.status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

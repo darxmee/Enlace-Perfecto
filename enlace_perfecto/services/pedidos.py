@@ -293,6 +293,63 @@ def marcar_como_entregado(
         return True, "ok", serializar_pedido(db, pedido)
 
 
+def marcar_como_listo(
+    session_factory,
+    pedido_id: int,
+    usuario_id: int,
+    negocio_id: int | None = None,
+    *,
+    enviar_texto_fn=None,
+):
+    """Pasa PAGADO -> LISTO verificando membresía activa en ese negocio."""
+    with session_factory() as db:
+        pedido = db.scalar(
+            select(Pedido).where(Pedido.id == pedido_id).with_for_update()
+        )
+        if pedido is None:
+            return False, "Pedido no encontrado", None
+
+        if negocio_id is not None and pedido.negocio_id != negocio_id:
+            return False, "El pedido no pertenece al negocio indicado", None
+
+        membresia = db.scalar(
+            select(Membresia).where(
+                Membresia.usuario_id == usuario_id,
+                Membresia.negocio_id == pedido.negocio_id,
+                Membresia.activa.is_(True),
+            )
+        )
+        if membresia is None:
+            return False, "Usuario sin membresía activa en este negocio", None
+
+        if pedido.estado != ESTADO_PAGADO:
+            return False, f"Solo un pedido PAGADO puede marcarse listo (está {pedido.estado})", None
+
+        anterior = pedido.estado
+        pedido.estado = ESTADO_LISTO
+        registrar_evento_pedido(
+            db,
+            pedido=pedido,
+            estado_anterior=anterior,
+            estado_nuevo=ESTADO_LISTO,
+            usuario_id=usuario_id,
+            membresia_id=membresia.id,
+            detalle=f"Listo para entrega por usuario #{usuario_id} ({membresia.rol})",
+        )
+        db.commit()
+        db.refresh(pedido)
+        pedido_dict = serializar_pedido(db, pedido)
+        telefono = pedido.telefono_cliente
+        folio = pedido.folio
+
+    if enviar_texto_fn is not None:
+        enviar_texto_fn(
+            telefono,
+            f"✅ Tu pedido {folio} está listo. ¡Gracias por tu compra!",
+        )
+    return True, "ok", pedido_dict
+
+
 def marcar_como_pagado(
     session_factory,
     num_ref: str,
