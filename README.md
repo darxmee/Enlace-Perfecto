@@ -13,11 +13,13 @@ Enlace Perfecto conecta el catálogo de **WhatsApp Business** con cobros **QR Co
 
 ## El problema
 
-Los pequeños negocios reciben pedidos por WhatsApp, pero confirmar un pago les toma tiempo: revisan su banca, confían en comprobantes que pueden alterarse o empiezan a preparar sin certeza. Eso frena la atención, genera pérdidas y desconfianza tanto para el negocio como para el cliente.
+Los pequeños negocios empiezan por WhatsApp, con poco volumen de venta y con miedo. Reciben un pedido, esperan que el pago se refleje en su banca o confían en el comprobante de pago y comienzan a elaborarlo; esto toma demasiado tiempo y llega a perder el control si las ventas suben: queda menos tiempo para contestar los mensajes y esperar el pago. Debido a esto, muchos pedidos no proceden al pago por el flujo lento de atención. Los emprendedores se ven orillados a exponerse al fraude, confiando en comprobantes que son fácilmente alterados.
 
 ## La propuesta
 
-Enlace Perfecto automatiza ese puente:
+Una plataforma que enlace WhatsApp Business con el sistema de pagos CoDi para automatizar los cobros. Este sistema busca enlazar dos grandes plataformas con un tablero que lleva un registro en tiempo real de los pedidos y los pagos correspondientes. Utilizando la función de catálogo de WhatsApp Business como base para proceder al pago, el cual se realizará con CoDi garantizando rapidez y seguridad, el sistema acompañará al cliente a través de las plataformas ya mencionadas, recolectando datos y reflejándolos de forma clara en el tablero del emprendedor, que autoriza el inicio de elaboración solo tras validar el pago. Logrando así una comunicación clara con los clientes y garantizando seguridad, esto con varios controles que forman una barrera que protege tanto a los clientes como a los emprendedores, reduciendo así el fraude y la desconfianza de los clientes.
+
+En la práctica, el flujo es:
 
 1. El cliente arma su carrito en el **catálogo de WhatsApp Business** y lo envía.
 2. El sistema ignora el precio que venga en el mensaje y calcula el total con los **precios de la base de datos del negocio**.
