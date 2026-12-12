@@ -9,7 +9,14 @@ from sqlalchemy.orm import sessionmaker
 
 import backend
 from database import Base
-from models import CarritoPendiente, CuentaCobro, Negocio, Pedido, Producto
+from models import (
+    CarritoPendiente,
+    CuentaCobro,
+    Negocio,
+    Pedido,
+    Producto,
+    WebhookEvento,
+)
 
 PHONE_NUMBER_ID = "1234567890"
 TELEFONO = "5219990000000"
@@ -199,6 +206,87 @@ class TestBloque7Carrito(unittest.TestCase):
         self._click("confirmar", token, "click-inactivo")
         self.assertEqual(self._num_pedidos(), 0)
         self.assertIn("cambiaron", self._ultimo_texto())
+
+    # --- estado de procesamiento del webhook -------------------------------
+    def _evento(self, evento_id, estado, *, actualizado_en=None, intentos=1):
+        with self.Session() as db:
+            db.add(WebhookEvento(
+                proveedor="whatsapp",
+                evento_id=evento_id,
+                tipo_evento="text",
+                estado=estado,
+                intentos=intentos,
+                actualizado_en=actualizado_en or _ahora(),
+            ))
+            db.commit()
+
+    def _mensaje_texto(self, msg_id):
+        return {"id": msg_id, "from": TELEFONO, "type": "text"}
+
+    def _estado_evento(self, evento_id):
+        with self.Session() as db:
+            evento = db.scalar(
+                select(WebhookEvento).where(WebhookEvento.evento_id == evento_id)
+            )
+            return evento.estado, evento.intentos, evento.procesado_en, evento.error_detalle
+
+    def test_evento_procesado_no_reprocesa(self):
+        self._evento("wamid-procesado", "PROCESADO")
+        backend.procesar_mensaje_whatsapp(
+            self._mensaje_texto("wamid-procesado"), phone_number_id=PHONE_NUMBER_ID
+        )
+        self.assertEqual(self.textos, [])
+
+    def test_evento_procesando_reciente_no_reprocesa(self):
+        self._evento("wamid-reciente", "PROCESANDO")
+        backend.procesar_mensaje_whatsapp(
+            self._mensaje_texto("wamid-reciente"), phone_number_id=PHONE_NUMBER_ID
+        )
+        self.assertEqual(self.textos, [])
+
+    def test_evento_error_y_claim_vencido_reprocesan(self):
+        self._evento("wamid-error", "ERROR", intentos=1)
+        backend.procesar_mensaje_whatsapp(
+            self._mensaje_texto("wamid-error"), phone_number_id=PHONE_NUMBER_ID
+        )
+        estado, intentos, procesado_en, _ = self._estado_evento("wamid-error")
+        self.assertEqual(estado, "PROCESADO")
+        self.assertEqual(intentos, 2)
+        self.assertIsNotNone(procesado_en)
+
+        self._evento(
+            "wamid-stale", "PROCESANDO",
+            actualizado_en=_ahora() - timedelta(seconds=121),
+        )
+        backend.procesar_mensaje_whatsapp(
+            self._mensaje_texto("wamid-stale"), phone_number_id=PHONE_NUMBER_ID
+        )
+        self.assertEqual(self._estado_evento("wamid-stale")[0], "PROCESADO")
+
+    def test_excepcion_marca_error_y_permite_reintento(self):
+        original = backend.enviar_texto
+
+        def falla(tel, msg):
+            raise RuntimeError("boom whatsapp")
+
+        backend.enviar_texto = falla
+        try:
+            with self.assertRaises(RuntimeError):
+                backend.procesar_mensaje_whatsapp(
+                    self._mensaje_texto("wamid-falla"),
+                    phone_number_id=PHONE_NUMBER_ID,
+                )
+        finally:
+            backend.enviar_texto = original
+
+        estado, _, _, detalle = self._estado_evento("wamid-falla")
+        self.assertEqual(estado, "ERROR")
+        self.assertIn("boom whatsapp", detalle or "")
+
+        backend.procesar_mensaje_whatsapp(
+            self._mensaje_texto("wamid-falla"), phone_number_id=PHONE_NUMBER_ID
+        )
+        self.assertEqual(self._estado_evento("wamid-falla")[0], "PROCESADO")
 
 
 if __name__ == "__main__":

@@ -879,43 +879,111 @@ def recibir_whatsapp():
     return "OK", 200
 
 
+WEBHOOK_CLAIM_TIMEOUT_SECONDS = 120
+
+
+def _es_claim_reciente(actualizado_en, ahora: datetime) -> bool:
+    if actualizado_en is None:
+        return False
+    if actualizado_en.tzinfo is None:
+        actualizado_en = actualizado_en.replace(tzinfo=timezone.utc)
+    return actualizado_en > ahora - timedelta(seconds=WEBHOOK_CLAIM_TIMEOUT_SECONDS)
+
+
+def _reclamar_evento_whatsapp(id_mensaje, tipo) -> bool:
+    """Reclama un mensaje para procesarlo una sola vez en paralelo.
+
+    Devuelve False si ya fue procesado o si otro proceso lo reclama hace
+    poco. Un evento en ERROR o con reclamo vencido puede reintentarse.
+    """
+    if not id_mensaje:
+        return True
+    ahora = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        existente = db.scalar(
+            select(WebhookEvento).where(
+                WebhookEvento.proveedor == "whatsapp",
+                WebhookEvento.evento_id == id_mensaje,
+            ).with_for_update()
+        )
+        if existente is not None:
+            if existente.estado == "PROCESADO":
+                return False
+            if existente.estado == "PROCESANDO" and _es_claim_reciente(
+                existente.actualizado_en, ahora
+            ):
+                return False
+            existente.estado = "PROCESANDO"
+            existente.tipo_evento = tipo or "message"
+            existente.intentos = (existente.intentos or 1) + 1
+            existente.error_detalle = None
+            existente.actualizado_en = ahora
+            db.commit()
+            return True
+
+        db.add(WebhookEvento(
+            proveedor="whatsapp",
+            evento_id=id_mensaje,
+            tipo_evento=tipo or "message",
+            estado="PROCESANDO",
+            intentos=1,
+            actualizado_en=ahora,
+        ))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return False
+        return True
+
+
+def _marcar_evento_whatsapp(id_mensaje, estado: str, error: Exception | None = None):
+    if not id_mensaje:
+        return
+    ahora = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        evento = db.scalar(
+            select(WebhookEvento).where(
+                WebhookEvento.proveedor == "whatsapp",
+                WebhookEvento.evento_id == id_mensaje,
+            )
+        )
+        if evento is None:
+            return
+        evento.estado = estado
+        evento.actualizado_en = ahora
+        if estado == "PROCESADO":
+            evento.procesado_en = ahora
+            evento.error_detalle = None
+        if error is not None:
+            evento.error_detalle = f"{type(error).__name__}: {error}"[:255]
+        db.commit()
+
+
 def procesar_mensaje_whatsapp(mensaje: dict, phone_number_id: str | None = None):
     id_mensaje = mensaje.get("id")
+    if not _reclamar_evento_whatsapp(id_mensaje, mensaje.get("type")):
+        return
+    try:
+        _procesar_mensaje_whatsapp_interno(mensaje, phone_number_id=phone_number_id)
+    except Exception as error:
+        _marcar_evento_whatsapp(id_mensaje, "ERROR", error)
+        raise
+    _marcar_evento_whatsapp(id_mensaje, "PROCESADO")
+
+
+def _procesar_mensaje_whatsapp_interno(mensaje: dict, phone_number_id: str | None = None):
     telefono = mensaje.get("from")
     tipo = mensaje.get("type")
 
     with SessionLocal() as db:
-        if id_mensaje:
-            ya_visto = db.scalar(
-                select(WebhookEvento.id).where(
-                    WebhookEvento.proveedor == "whatsapp",
-                    WebhookEvento.evento_id == id_mensaje,
-                )
-            )
-            if ya_visto is not None:
-                return
-            db.add(
-                WebhookEvento(
-                    proveedor="whatsapp",
-                    evento_id=id_mensaje,
-                    tipo_evento=tipo or "message",
-                )
-            )
-            try:
-                db.flush()
-            except IntegrityError:
-                db.rollback()
-                return
-
         negocio = obtener_negocio_para_whatsapp(db, phone_number_id)
-        if negocio is None:
-            db.commit()
-            if telefono:
-                enviar_texto(telefono, "Por el momento no hay un negocio activo configurado.")
-            return
+        negocio_id = negocio.id if negocio is not None else None
 
-        negocio_id = negocio.id
-        db.commit()
+    if negocio_id is None:
+        if telefono:
+            enviar_texto(telefono, "Por el momento no hay un negocio activo configurado.")
+        return
 
     if tipo == "order":
         orden = mensaje.get("order") if isinstance(mensaje.get("order"), dict) else {}
