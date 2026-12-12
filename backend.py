@@ -19,6 +19,7 @@ from werkzeug.security import check_password_hash
 #CONEXIÓN A BASE DE DATOS
 load_dotenv()
 
+import whatsapp_client
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
 from database import SessionLocal
 from logging_config import JsonFormatter as _JsonFormatter
@@ -386,55 +387,30 @@ def registrar_evento_pedido(
 
 
 # META CON BD
+def _config_whatsapp() -> dict:
+    return {
+        "token": WHATSAPP_TOKEN,
+        "phone_number_id": WHATSAPP_PHONE_NUMBER_ID,
+        "api_version": WHATSAPP_VERSION_API,
+    }
+
+
 def enviar_a_whatsapp(cuerpo: dict):
-    cuerpo["messaging_product"] = "whatsapp"
-
-    if not WHATSAPP_TOKEN or not WHATSAPP_PHONE_NUMBER_ID:
-        logger.warning("whatsapp_no_configurado token=%s phone_number_id=%s", bool(WHATSAPP_TOKEN), bool(WHATSAPP_PHONE_NUMBER_ID))
-        return
-
-    url = f"https://graph.facebook.com/{WHATSAPP_VERSION_API}/{WHATSAPP_PHONE_NUMBER_ID}/messages"
-    cabeceras = {"Authorization": f"Bearer {WHATSAPP_TOKEN}"}
-    try:
-        respuesta = requests.post(url, headers=cabeceras, json=cuerpo, timeout=10)
-        if respuesta.status_code >= 400:
-            # No registrar respuesta.text: puede traer datos del mensaje/teléfono.
-            logger.error("whatsapp_error status=%s", respuesta.status_code)
-    except requests.RequestException as error:
-        logger.error("whatsapp_error_conexion error_tipo=%s", type(error).__name__)
+    whatsapp_client.enviar_a_whatsapp(cuerpo, **_config_whatsapp())
 
 
 def enviar_texto(telefono: str, texto: str):
-    enviar_a_whatsapp({
-        "to": telefono,
-        "type": "text",
-        "text": {"body": texto},
-    })
+    whatsapp_client.enviar_texto(telefono, texto, **_config_whatsapp())
 
 
 def enviar_botones(telefono: str, texto: str, botones: list[tuple[str, str]]):
-    enviar_a_whatsapp({
-        "to": telefono,
-        "type": "interactive",
-        "interactive": {
-            "type": "button",
-            "body": {"text": texto},
-            "action": {
-                "buttons": [
-                    {"type": "reply", "reply": {"id": id_boton, "title": titulo[:20]}}
-                    for id_boton, titulo in botones
-                ]
-            },
-        },
-    })
+    whatsapp_client.enviar_botones(telefono, texto, botones, **_config_whatsapp())
 
 
 def enviar_imagen(telefono: str, url_imagen: str, pie_de_foto: str):
-    enviar_a_whatsapp({
-        "to": telefono,
-        "type": "image",
-        "image": {"link": url_imagen, "caption": pie_de_foto},
-    })
+    whatsapp_client.enviar_imagen(
+        telefono, url_imagen, pie_de_foto, **_config_whatsapp()
+    )
 
 
 def firma_whatsapp_valida(cuerpo_crudo: bytes, firma_recibida: str | None) -> bool:
