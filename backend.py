@@ -331,6 +331,11 @@ def tutorial():
     return send_from_directory(app.static_folder, "index.html")
 
 
+@app.route("/panel")
+def panel():
+    return send_from_directory(app.static_folder, "panel.html")
+
+
 @app.route("/webhooks/whatsapp", methods=["GET"])
 def verificar_whatsapp():
     modo = request.args.get("hub.mode")

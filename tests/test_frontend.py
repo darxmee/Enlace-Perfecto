@@ -18,6 +18,7 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertNotIn("Soy negocio", contenido)
         self.assertIn("/tutorial-assets/styles.css", contenido)
         self.assertIn("/tutorial-assets/app.js", contenido)
+        self.assertIn('href="/panel"', contenido)
 
     def test_alias_app_sirve_html(self):
         with self.client.get("/app") as respuesta:
@@ -38,6 +39,27 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertIn("Paga con QR CoDi", contenido_js)
         self.assertIn("Tú preparas y entregas", contenido_js)
         self.assertNotIn("btnCliente", contenido_js)
+
+    def test_panel_sirve_html_y_assets(self):
+        with self.client.get("/panel") as respuesta:
+            self.assertEqual(respuesta.status_code, 200)
+            contenido = respuesta.get_data(as_text=True)
+        self.assertIn("Panel del negocio", contenido)
+        self.assertIn('id="loginForm"', contenido)
+        self.assertIn('id="negocioSelect"', contenido)
+        self.assertIn("/tutorial-assets/panel.css", contenido)
+        self.assertIn("/tutorial-assets/panel.js", contenido)
+
+        with self.client.get("/tutorial-assets/panel.css") as css:
+            self.assertEqual(css.status_code, 200)
+            self.assertIn("--violet: #7c3aed", css.get_data(as_text=True))
+
+        with self.client.get("/tutorial-assets/panel.js") as js:
+            self.assertEqual(js.status_code, 200)
+            contenido_js = js.get_data(as_text=True)
+        self.assertIn("/auth/login", contenido_js)
+        self.assertIn("/api/me", contenido_js)
+        self.assertIn("/api/pedidos", contenido_js)
 
 
 if __name__ == "__main__":

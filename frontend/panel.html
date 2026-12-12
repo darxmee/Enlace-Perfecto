@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Panel del negocio de Enlace Perfecto: pedidos pagados, listos y entregados."
+    />
+    <title>Panel del negocio · Enlace Perfecto</title>
+    <link rel="stylesheet" href="/tutorial-assets/panel.css" />
+  </head>
+  <body>
+    <div class="bg-orbs" aria-hidden="true">
+      <span class="orb orb-blue"></span>
+      <span class="orb orb-violet"></span>
+    </div>
+
+    <header class="topbar">
+      <a class="brand" href="/tutorial" aria-label="Enlace Perfecto, ir al tutorial">
+        <span class="brand-mark" aria-hidden="true">EP</span>
+        <span>Enlace Perfecto</span>
+      </a>
+      <a class="badge" href="/tutorial">Ver tutorial</a>
+    </header>
+
+    <main>
+      <!-- Login -->
+      <section id="loginView" class="card login-card">
+        <p class="eyebrow">Panel del negocio</p>
+        <h1>Entra a tu tablero</h1>
+        <p class="lead">
+          Revisa pedidos pagados, márcalos listos y entrégalos. Tu cliente
+          sigue en WhatsApp: aquí solo gestionas tu operación.
+        </p>
+
+        <form id="loginForm" novalidate>
+          <label for="email">Correo electrónico</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autocomplete="username"
+            required
+            placeholder="tu@negocio.com"
+          />
+
+          <label for="password">Contraseña</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+            placeholder="Tu contraseña"
+          />
+
+          <p id="loginError" class="error" role="alert" hidden></p>
+
+          <button id="loginBtn" class="btn primary big" type="submit">
+            Entrar al panel →
+          </button>
+        </form>
+      </section>
+
+      <!-- Tablero -->
+      <section id="appView" hidden>
+        <div class="toolbar card">
+          <div class="toolbar-field grow">
+            <label for="negocioSelect">Negocio</label>
+            <select id="negocioSelect"></select>
+          </div>
+          <button id="refreshBtn" class="btn secondary" type="button">Actualizar</button>
+          <button id="logoutBtn" class="btn secondary" type="button">Salir</button>
+        </div>
+
+        <p id="panelError" class="error banner" role="alert" hidden></p>
+        <p id="updatedAt" class="updated"></p>
+
+        <div class="stats" aria-label="Resumen de pedidos">
+          <article class="stat">
+            <span id="countPendiente" class="stat-num">0</span>
+            <span>Por cobrar</span>
+          </article>
+          <article class="stat">
+            <span id="countPagado" class="stat-num">0</span>
+            <span>Pagados</span>
+          </article>
+          <article class="stat">
+            <span id="countListo" class="stat-num">0</span>
+            <span>Listos</span>
+          </article>
+          <article class="stat">
+            <span id="countEntregado" class="stat-num">0</span>
+            <span>Entregados</span>
+          </article>
+        </div>
+
+        <section class="board-section card">
+          <h2>Pagados · por preparar</h2>
+          <div id="listaPagados" class="pedido-list"></div>
+        </section>
+
+        <section class="board-section card">
+          <h2>Listos · para entregar</h2>
+          <div id="listaListos" class="pedido-list"></div>
+        </section>
+
+        <section class="board-section card">
+          <h2>Pendientes de pago</h2>
+          <div id="listaPendientes" class="pedido-list"></div>
+        </section>
+
+        <section class="board-section card">
+          <h2>Entregados recientes</h2>
+          <div id="listaEntregados" class="pedido-list"></div>
+        </section>
+      </section>
+    </main>
+
+    <footer>
+      <p>Tu cliente pide y paga en WhatsApp · Tú gestionas aquí</p>
+    </footer>
+
+    <script src="/tutorial-assets/panel.js"></script>
+  </body>
+</html>
