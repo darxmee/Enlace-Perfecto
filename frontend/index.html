@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Tutorial sencillo de Enlace Perfecto: pide por WhatsApp y paga con QR CoDi."
+    />
+    <title>Enlace Perfecto · Tutorial rápido</title>
+    <link rel="stylesheet" href="/tutorial-assets/styles.css" />
+  </head>
+  <body>
+    <div class="bg-orbs" aria-hidden="true">
+      <span class="orb orb-blue"></span>
+      <span class="orb orb-violet"></span>
+    </div>
+
+    <header class="topbar">
+      <a class="brand" href="#tutorial" aria-label="Enlace Perfecto, ir al tutorial">
+        <span class="brand-mark" aria-hidden="true">EP</span>
+        <span>Enlace Perfecto</span>
+      </a>
+      <span class="badge">WhatsApp · CoDi</span>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="eyebrow">Tutorial rápido · 1 minuto</p>
+        <h1>
+          Pide por WhatsApp.<br />
+          <span class="gradient-text">Paga con CoDi.</span>
+        </h1>
+        <p class="lead">
+          Sin descargar otra app. Solo necesitas <strong>WhatsApp</strong> y tu
+          app bancaria con <strong>CoDi</strong>.
+        </p>
+
+        <div class="mode-switch" role="group" aria-label="Elige cómo quieres usarlo">
+          <button id="btnCliente" class="mode-btn active" type="button" aria-pressed="true">
+            <span class="mode-num" aria-hidden="true">01</span>
+            Soy cliente
+          </button>
+          <button id="btnNegocio" class="mode-btn" type="button" aria-pressed="false">
+            <span class="mode-num" aria-hidden="true">02</span>
+            Soy negocio
+          </button>
+        </div>
+      </section>
+
+      <section id="tutorial" class="card tutorial-card" aria-live="polite">
+        <div class="progress-row">
+          <span id="progressText">Paso 1 de 4</span>
+          <span id="modeLabel" class="mode-label">Para clientes</span>
+        </div>
+        <div class="progress" aria-hidden="true">
+          <span id="progressFill"></span>
+        </div>
+
+        <div class="step-icon" id="stepIcon" aria-hidden="true">01</div>
+        <h2 id="stepTitle">Abre el catálogo</h2>
+        <p id="stepDesc" class="step-desc"></p>
+        <p id="stepTip" class="tip"></p>
+
+        <div class="tutorial-actions">
+          <button id="prevBtn" class="btn secondary" type="button" disabled>
+            ← Atrás
+          </button>
+          <button id="nextBtn" class="btn primary" type="button">
+            Siguiente →
+          </button>
+        </div>
+      </section>
+
+      <section class="features" aria-label="Así funciona">
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">WA</span>
+          <h3>Por WhatsApp</h3>
+          <p>Todo el pedido ocurre en el chat que ya conoces.</p>
+        </article>
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">QR</span>
+          <h3>QR con CoDi</h3>
+          <p>Pagas desde tu banca móvil, sin teclear referencias.</p>
+        </article>
+        <article class="feature">
+          <span class="feature-icon" aria-hidden="true">OK</span>
+          <h3>Pago confirmado</h3>
+          <p>El negocio solo prepara tu pedido cuando el pago se valida.</p>
+        </article>
+      </section>
+    </main>
+
+    <footer>
+      <p>Hecho para pequeños negocios que cobran por WhatsApp.</p>
+    </footer>
+
+    <script src="/tutorial-assets/app.js"></script>
+  </body>
+</html>

@@ -7,8 +7,10 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
+from pathlib import Path
+
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, request
+from flask import Flask, g, jsonify, request, send_from_directory
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from standardwebhooks import Webhook
@@ -71,7 +73,11 @@ from enlace_perfecto.models import (
     WebhookEvento,
 )
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    static_folder=str(Path(__file__).resolve().parent / "frontend"),
+    static_url_path="/tutorial-assets",
+)
 # Los webhooks y la API solo reciben JSON pequeños; limitar el cuerpo
 # evita agotar memoria con cargas gigantes.
 app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
@@ -307,6 +313,12 @@ def inicio():
         app="Enlace Perfecto",
         estado="funcionando",
     )
+
+
+@app.route("/tutorial")
+@app.route("/app")
+def tutorial():
+    return send_from_directory(app.static_folder, "index.html")
 
 
 @app.route("/webhooks/whatsapp", methods=["GET"])
