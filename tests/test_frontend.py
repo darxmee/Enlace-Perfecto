@@ -31,8 +31,11 @@ class TestFrontendTutorial(unittest.TestCase):
         with self.client.get("/tutorial-assets/styles.css") as css:
             self.assertEqual(css.status_code, 200)
             contenido_css = css.get_data(as_text=True)
-        self.assertIn("--violet: #7c3aed", contenido_css)
-        self.assertIn("--blue: #2563eb", contenido_css)
+        self.assertIn("--green: #679c76", contenido_css)
+        self.assertIn("--green-light: #b5cfae", contenido_css)
+        self.assertIn("--green-dark: #4a7a5a", contenido_css)
+        self.assertNotIn("#7c3aed", contenido_css)
+        self.assertNotIn("#2563eb", contenido_css)
 
         with self.client.get("/tutorial-assets/app.js") as js:
             self.assertEqual(js.status_code, 200)
@@ -56,7 +59,7 @@ class TestFrontendTutorial(unittest.TestCase):
 
         with self.client.get("/tutorial-assets/panel.css") as css:
             self.assertEqual(css.status_code, 200)
-            self.assertIn("--violet: #7c3aed", css.get_data(as_text=True))
+            self.assertIn("--green: #679c76", css.get_data(as_text=True))
 
         with self.client.get("/tutorial-assets/panel.js") as js:
             self.assertEqual(js.status_code, 200)

@@ -1,14 +1,18 @@
 :root {
-  --blue: #2563eb;
-  --violet: #7c3aed;
-  --violet-dark: #5b21b6;
-  --ink: #171335;
-  --muted: #5d5a77;
+  --green: #679c76;
+  --green-light: #b5cfae;
+  --green-dark: #4a7a5a;
+  --green-hover: #3a5f46;
+  --green-hover-light: #a3c29a;
+  --ink: #1a1a1a;
+  --muted: #5f6f62;
   --card: #ffffff;
-  --bg: #eef1ff;
-  --border: #ddd6fe;
+  --bg: #ffffff;
+  --border: #d8e4d4;
+  --disabled-bg: #e4ede6;
+  --disabled-text: #8a9a8d;
   --danger: #b91c1c;
-  --shadow: 0 24px 60px rgba(76, 29, 149, 0.14);
+  --shadow: 0 24px 60px rgba(74, 122, 90, 0.14);
 }
 
 * {
@@ -28,8 +32,8 @@ body {
     sans-serif;
   color: var(--ink);
   background:
-    radial-gradient(1100px 600px at 15% -10%, rgba(37, 99, 235, 0.2), transparent 60%),
-    radial-gradient(900px 600px at 95% 0%, rgba(124, 58, 237, 0.22), transparent 55%),
+    radial-gradient(1100px 600px at 15% -10%, rgba(103, 156, 118, 0.2), transparent 60%),
+    radial-gradient(900px 600px at 95% 0%, rgba(181, 207, 174, 0.22), transparent 55%),
     var(--bg);
 }
 
@@ -48,20 +52,20 @@ body {
   opacity: 0.5;
 }
 
-.orb-blue {
+.orb-green {
   width: 420px;
   height: 420px;
   left: -160px;
   top: -120px;
-  background: radial-gradient(circle, rgba(37, 99, 235, 0.35), transparent 70%);
+  background: radial-gradient(circle, rgba(103, 156, 118, 0.35), transparent 70%);
 }
 
-.orb-violet {
+.orb-light {
   width: 480px;
   height: 480px;
   right: -180px;
   top: 10%;
-  background: radial-gradient(circle, rgba(124, 58, 237, 0.35), transparent 70%);
+  background: radial-gradient(circle, rgba(181, 207, 174, 0.35), transparent 70%);
 }
 
 .topbar {
@@ -93,8 +97,8 @@ body {
   color: #fff;
   font-size: 0.95rem;
   letter-spacing: 0.04em;
-  background: linear-gradient(135deg, var(--blue), var(--violet));
-  box-shadow: 0 10px 24px rgba(124, 58, 237, 0.35);
+  background: var(--green-dark);
+  box-shadow: 0 10px 24px rgba(181, 207, 174, 0.35);
 }
 
 .badge {
@@ -104,7 +108,7 @@ body {
   border: 1px solid var(--border);
   font-size: 0.9rem;
   font-weight: 800;
-  color: var(--violet-dark);
+  color: var(--green-dark);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -117,7 +121,7 @@ main {
 
 .card {
   background: var(--card);
-  border: 1px solid rgba(221, 214, 254, 0.85);
+  border: 1px solid rgba(216, 228, 212, 0.85);
   border-radius: 28px;
   box-shadow: var(--shadow);
 }
@@ -128,7 +132,7 @@ main {
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--violet);
+  color: var(--green-dark);
 }
 
 h1 {
@@ -168,7 +172,7 @@ select {
   padding: 0 18px;
   border-radius: 18px;
   border: 2px solid var(--border);
-  background: #fbfbff;
+  background: #ffffff;
   font: inherit;
   font-size: 1.08rem;
   color: var(--ink);
@@ -176,9 +180,9 @@ select {
 
 input:focus,
 select:focus {
-  outline: 4px solid #93c5fd;
+  outline: 4px solid #679c76;
   outline-offset: 2px;
-  border-color: var(--blue);
+  border-color: var(--green);
 }
 
 .btn {
@@ -194,15 +198,23 @@ select:focus {
 }
 
 .btn.primary {
-  color: #fff;
-  background: linear-gradient(135deg, var(--blue), var(--violet));
-  box-shadow: 0 14px 30px rgba(79, 70, 229, 0.35);
+  color: #ffffff;
+  background: var(--green-dark);
+  box-shadow: 0 14px 30px rgba(74, 122, 90, 0.35);
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--green-hover);
 }
 
 .btn.secondary {
   color: var(--ink);
-  background: #fff;
-  border-color: var(--border);
+  background: var(--green-light);
+  border-color: transparent;
+}
+
+.btn.secondary:hover:not(:disabled) {
+  background: var(--green-hover-light);
 }
 
 .btn.big {
@@ -222,14 +234,15 @@ select:focus {
 }
 
 .btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  cursor: not-allowed;
 }
 
 .btn:focus-visible,
 .badge:focus-visible,
 .brand:focus-visible {
-  outline: 4px solid #93c5fd;
+  outline: 4px solid #679c76;
   outline-offset: 3px;
 }
 
@@ -312,7 +325,7 @@ select:focus {
   margin: 0;
   padding: 18px;
   border-radius: 18px;
-  background: #f5f3ff;
+  background: #eef5ea;
   color: var(--muted);
   font-weight: 650;
   text-align: center;
@@ -320,10 +333,10 @@ select:focus {
 
 .pedido {
   border: 1px solid var(--border);
-  border-left: 8px solid var(--violet);
+  border-left: 8px solid var(--green-light);
   border-radius: 20px;
   padding: 18px;
-  background: #fdfdff;
+  background: #ffffff;
 }
 
 .pedido-head {
@@ -342,8 +355,8 @@ select:focus {
 .pill {
   padding: 6px 12px;
   border-radius: 999px;
-  background: #ede9fe;
-  color: var(--violet-dark);
+  background: var(--green-light);
+  color: var(--ink);
   font-size: 0.82rem;
   font-weight: 850;
 }
