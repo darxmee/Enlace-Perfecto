@@ -20,6 +20,7 @@ load_dotenv()
 
 import carrito_service
 import pedidos_service
+import webhook_service
 import pey_client
 import whatsapp_client
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
@@ -577,81 +578,25 @@ WEBHOOK_CLAIM_TIMEOUT_SECONDS = 120
 
 
 def _es_claim_reciente(actualizado_en, ahora: datetime) -> bool:
-    if actualizado_en is None:
-        return False
-    if actualizado_en.tzinfo is None:
-        actualizado_en = actualizado_en.replace(tzinfo=timezone.utc)
-    return actualizado_en > ahora - timedelta(seconds=WEBHOOK_CLAIM_TIMEOUT_SECONDS)
+    return webhook_service.es_claim_reciente(
+        actualizado_en, ahora, WEBHOOK_CLAIM_TIMEOUT_SECONDS
+    )
 
 
 def _reclamar_evento_whatsapp(id_mensaje, tipo) -> bool:
-    """Reclama un mensaje para procesarlo una sola vez en paralelo.
-
-    Devuelve False si ya fue procesado o si otro proceso lo reclama hace
-    poco. Un evento en ERROR o con reclamo vencido puede reintentarse.
-    """
-    if not id_mensaje:
-        return True
-    ahora = datetime.now(timezone.utc)
-    with SessionLocal() as db:
-        existente = db.scalar(
-            select(WebhookEvento).where(
-                WebhookEvento.proveedor == "whatsapp",
-                WebhookEvento.evento_id == id_mensaje,
-            ).with_for_update()
-        )
-        if existente is not None:
-            if existente.estado == "PROCESADO":
-                return False
-            if existente.estado == "PROCESANDO" and _es_claim_reciente(
-                existente.actualizado_en, ahora
-            ):
-                return False
-            existente.estado = "PROCESANDO"
-            existente.tipo_evento = tipo or "message"
-            existente.intentos = (existente.intentos or 1) + 1
-            existente.error_detalle = None
-            existente.actualizado_en = ahora
-            db.commit()
-            return True
-
-        db.add(WebhookEvento(
-            proveedor="whatsapp",
-            evento_id=id_mensaje,
-            tipo_evento=tipo or "message",
-            estado="PROCESANDO",
-            intentos=1,
-            actualizado_en=ahora,
-        ))
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            return False
-        return True
+    return webhook_service.reclamar_evento(
+        SessionLocal,
+        "whatsapp",
+        id_mensaje,
+        tipo,
+        timeout_seconds=WEBHOOK_CLAIM_TIMEOUT_SECONDS,
+    )
 
 
 def _marcar_evento_whatsapp(id_mensaje, estado: str, error: Exception | None = None):
-    if not id_mensaje:
-        return
-    ahora = datetime.now(timezone.utc)
-    with SessionLocal() as db:
-        evento = db.scalar(
-            select(WebhookEvento).where(
-                WebhookEvento.proveedor == "whatsapp",
-                WebhookEvento.evento_id == id_mensaje,
-            )
-        )
-        if evento is None:
-            return
-        evento.estado = estado
-        evento.actualizado_en = ahora
-        if estado == "PROCESADO":
-            evento.procesado_en = ahora
-            evento.error_detalle = None
-        if error is not None:
-            evento.error_detalle = f"{type(error).__name__}: {error}"[:255]
-        db.commit()
+    return webhook_service.marcar_evento(
+        SessionLocal, "whatsapp", id_mensaje, estado, error
+    )
 
 
 def procesar_mensaje_whatsapp(mensaje: dict, phone_number_id: str | None = None):
