@@ -443,7 +443,12 @@ def marcar_como_pagado(
                     proveedor="pey",
                     evento_id=evento_webhook_id,
                     tipo_evento="codi.qr.payment_received",
-                    payload_raw=payload_raw,
+                    # Solo huella del cuerpo: el payload completo no se persiste.
+                    payload_hash=(
+                        hashlib.sha256(payload_raw.encode()).hexdigest()
+                        if payload_raw
+                        else None
+                    ),
                 )
             )
             try:
