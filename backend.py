@@ -20,6 +20,7 @@ load_dotenv()
 
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
 from database import SessionLocal
+from rate_limit import decorador_limite_tasa, env_int
 from models import (
     CarritoPendiente,
     CuentaCobro,
@@ -38,6 +39,9 @@ app = Flask(__name__)
 # Los webhooks y la API solo reciben JSON pequeños; limitar el cuerpo
 # evita agotar memoria con cargas gigantes.
 app.config["MAX_CONTENT_LENGTH"] = 1_000_000
+app.config["RATE_LIMIT_ENABLED"] = os.getenv(
+    "RATE_LIMIT_ENABLED", "true"
+).lower() in {"1", "true", "yes", "on"}
 
 TELEFONO_RE = re.compile(r"^\+?[1-9]\d{6,14}$")
 MAX_ITEMS_POR_PEDIDO = 100
@@ -70,6 +74,37 @@ if ES_PRODUCCION and not AUTH_TOKEN_SECRET:
 VIGENCIA_SEGUNDOS = int(os.getenv("VIGENCIA_SEGUNDOS", "600"))
 # Tiempo para que el cliente confirme el carrito mostrado por WhatsApp.
 CART_TTL_SECONDS = int(os.getenv("CART_TTL_SECONDS", str(VIGENCIA_SEGUNDOS)))
+
+LOGIN_RATE_LIMIT = env_int("LOGIN_RATE_LIMIT", 5)
+LOGIN_RATE_WINDOW_SECONDS = env_int("LOGIN_RATE_WINDOW_SECONDS", 60)
+ORDER_RATE_LIMIT = env_int("ORDER_RATE_LIMIT", 60)
+ORDER_RATE_WINDOW_SECONDS = env_int("ORDER_RATE_WINDOW_SECONDS", 3600)
+
+
+def _clave_rate_login() -> str:
+    datos = request.get_json(silent=True) or {}
+    email = str(datos.get("email") or "").strip().lower()
+    return f"{request.remote_addr or 'sin-ip'}:{email}"
+
+
+def _limite_login(vista):
+    return decorador_limite_tasa(
+        session_factory_getter=lambda: SessionLocal,
+        nombre="login",
+        limite_getter=lambda: LOGIN_RATE_LIMIT,
+        ventana_getter=lambda: LOGIN_RATE_WINDOW_SECONDS,
+        clave_fn=_clave_rate_login,
+    )(vista)
+
+
+def _limite_ordenes(vista):
+    return decorador_limite_tasa(
+        session_factory_getter=lambda: SessionLocal,
+        nombre="orders",
+        limite_getter=lambda: ORDER_RATE_LIMIT,
+        ventana_getter=lambda: ORDER_RATE_WINDOW_SECONDS,
+        clave_fn=lambda: str(g.usuario_id),
+    )(vista)
 
 #LO QUE APARECE EN BD
 
@@ -1114,6 +1149,7 @@ def leer_datos_del_pago(evento: dict, cabeceras: dict):
 
 
 @app.route("/auth/login", methods=["POST"])
+@_limite_login
 def api_login():
     datos = request.get_json(silent=True) or {}
     email = str(datos.get("email") or "").strip().lower()
@@ -1142,6 +1178,7 @@ def api_login():
 
 @app.route("/api/orders", methods=["POST"])
 @requiere_auth
+@_limite_ordenes
 def api_crear_orden():
     datos = request.get_json(silent=True) or {}
     telefono = datos.get("telefono")
