@@ -1,0 +1,205 @@
+import hashlib
+import os
+import unittest
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import sessionmaker
+
+import backend
+from database import Base
+from models import CarritoPendiente, CuentaCobro, Negocio, Pedido, Producto
+
+PHONE_NUMBER_ID = "1234567890"
+TELEFONO = "5219990000000"
+
+
+def _ahora():
+    return datetime.now(timezone.utc)
+
+
+@unittest.skipUnless(
+    os.getenv("TEST_DATABASE_URL"),
+    "Configura TEST_DATABASE_URL apuntando a una BD PostgreSQL desechable (*test*)",
+)
+class TestBloque7Carrito(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = create_engine(os.environ["TEST_DATABASE_URL"])
+        db_name = (cls.engine.url.database or "").lower()
+        if "test" not in db_name:
+            raise unittest.SkipTest(
+                f"TEST_DATABASE_URL debe apuntar a una BD de pruebas; recibida: {db_name!r}"
+            )
+        cls.Session = sessionmaker(bind=cls.engine, expire_on_commit=False)
+        cls._orig_session = backend.SessionLocal
+        cls._orig_texto = backend.enviar_texto
+        cls._orig_botones = backend.enviar_botones
+        cls._orig_imagen = backend.enviar_imagen
+        cls._orig_simulado = backend.MODO_SIMULADO
+
+    @classmethod
+    def tearDownClass(cls):
+        backend.SessionLocal = cls._orig_session
+        backend.enviar_texto = cls._orig_texto
+        backend.enviar_botones = cls._orig_botones
+        backend.enviar_imagen = cls._orig_imagen
+        backend.MODO_SIMULADO = cls._orig_simulado
+        cls.engine.dispose()
+
+    def setUp(self):
+        Base.metadata.drop_all(self.engine)
+        Base.metadata.create_all(self.engine)
+        backend.SessionLocal = self.Session
+        self.textos = []
+        self.botones = []
+        backend.enviar_texto = lambda tel, msg: self.textos.append((tel, msg))
+        backend.enviar_botones = lambda tel, txt, bots: self.botones.append((tel, txt, bots))
+        backend.enviar_imagen = lambda tel, url, pie: self.textos.append((tel, pie))
+        backend.MODO_SIMULADO = True
+        with self.Session() as db:
+            negocio = Negocio(
+                nombre="Negocio WA",
+                nombre_normalizado="negocio wa",
+                activo=True,
+                whatsapp_phone_number_id=PHONE_NUMBER_ID,
+            )
+            db.add(negocio)
+            db.flush()
+            self.negocio_id = negocio.id
+            db.add(CuentaCobro(
+                negocio_id=negocio.id, bank_account_id="bank-1", estado="ACTIVE",
+            ))
+            producto = Producto(
+                negocio_id=negocio.id, sku="SKU1", nombre="Taco",
+                precio=Decimal("50.00"), activo=True,
+            )
+            db.add(producto)
+            db.commit()
+            self.producto_id = producto.id
+
+    def tearDown(self):
+        backend.MODO_SIMULADO = self._orig_simulado
+
+    # --- helpers ------------------------------------------------------------
+    def _orden(self, msg_id="wamid-1"):
+        backend.procesar_mensaje_whatsapp(
+            {
+                "id": msg_id,
+                "from": TELEFONO,
+                "type": "order",
+                "order": {"product_items": [
+                    {"product_retailer_id": "SKU1", "quantity": "1"}
+                ]},
+            },
+            phone_number_id=PHONE_NUMBER_ID,
+        )
+        self.assertTrue(self.botones, "no se enviaron botones de confirmación")
+        botones = self.botones[-1][2]
+        return botones[0][0].split(":", 1)[1]
+
+    def _click(self, accion, token, msg_id):
+        backend.procesar_mensaje_whatsapp(
+            {
+                "id": msg_id,
+                "from": TELEFONO,
+                "type": "interactive",
+                "interactive": {"button_reply": {
+                    "id": f"{accion}:{token}", "title": accion.capitalize(),
+                }},
+            },
+            phone_number_id=PHONE_NUMBER_ID,
+        )
+
+    def _carrito(self):
+        with self.Session() as db:
+            return db.scalar(select(CarritoPendiente))
+
+    def _num_pedidos(self):
+        with self.Session() as db:
+            return db.scalar(select(func.count()).select_from(Pedido))
+
+    def _ultimo_texto(self):
+        return self.textos[-1][1] if self.textos else ""
+
+    # --- tests ---------------------------------------------------------------
+    def test_order_persiste_carrito_con_token_hasheado(self):
+        token = self._orden()
+        carrito = self._carrito()
+        self.assertIsNotNone(carrito)
+        self.assertEqual(
+            carrito.token_hash, hashlib.sha256(token.encode()).hexdigest()
+        )
+        self.assertNotIn(token, carrito.lineas_json)
+        self.assertGreater(carrito.expira_en, _ahora())
+
+    def test_confirmar_crea_pedido_y_replay_no_duplica(self):
+        token = self._orden()
+        self._click("confirmar", token, "click-1")
+        self.assertEqual(self._num_pedidos(), 1)
+        self.assertIsNone(self._carrito())
+
+        self._click("confirmar", token, "click-2")
+        self.assertEqual(self._num_pedidos(), 1)
+        self.assertIn("No encuentro", self._ultimo_texto())
+
+    def test_boton_viejo_no_consumo_carrito_nuevo(self):
+        token_viejo = self._orden("wamid-vieja")
+        token_nuevo = self._orden("wamid-nueva")
+
+        self._click("confirmar", token_viejo, "click-viejo")
+        self.assertEqual(self._num_pedidos(), 0)
+        carrito = self._carrito()
+        self.assertIsNotNone(carrito)
+        self.assertEqual(
+            carrito.token_hash,
+            hashlib.sha256(token_nuevo.encode()).hexdigest(),
+        )
+
+        self._click("confirmar", token_nuevo, "click-nuevo")
+        self.assertEqual(self._num_pedidos(), 1)
+
+    def test_cancelar_token_invalido_no_borra_y_valido_si(self):
+        token = self._orden()
+        self._click("cancelar", "token-falso", "cancel-falso")
+        self.assertIsNotNone(self._carrito())
+
+        self._click("cancelar", token, "cancel-ok")
+        self.assertIsNone(self._carrito())
+        self.assertIn("Pedido cancelado", self._ultimo_texto())
+
+    def test_carrito_expirado_no_confirma(self):
+        token = self._orden()
+        with self.Session() as db:
+            carrito = db.scalar(select(CarritoPendiente))
+            carrito.expira_en = _ahora() - timedelta(seconds=1)
+            db.commit()
+
+        self._click("confirmar", token, "click-expirado")
+        self.assertEqual(self._num_pedidos(), 0)
+        self.assertIn("expiró", self._ultimo_texto())
+
+    def test_precio_cambiado_rechaza_confirmacion(self):
+        token = self._orden()
+        with self.Session() as db:
+            db.get(Producto, self.producto_id).precio = Decimal("60.00")
+            db.commit()
+
+        self._click("confirmar", token, "click-precio")
+        self.assertEqual(self._num_pedidos(), 0)
+        self.assertIn("cambiaron", self._ultimo_texto())
+
+    def test_producto_inactivo_rechaza_confirmacion(self):
+        token = self._orden()
+        with self.Session() as db:
+            db.get(Producto, self.producto_id).activo = False
+            db.commit()
+
+        self._click("confirmar", token, "click-inactivo")
+        self.assertEqual(self._num_pedidos(), 0)
+        self.assertIn("cambiaron", self._ultimo_texto())
+
+
+if __name__ == "__main__":
+    unittest.main()

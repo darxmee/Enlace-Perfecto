@@ -10,7 +10,7 @@ from werkzeug.security import generate_password_hash
 import auth
 import backend
 from database import Base
-from models import Membresia, Negocio, Pedido, Producto, Usuario
+from models import CarritoPendiente, Membresia, Negocio, Pedido, Producto, Usuario
 
 
 def _ahora():
@@ -330,7 +330,6 @@ class TestBloque3Auth(unittest.TestCase):
         self.assertEqual(respuesta.status_code, 413)
 
     def test_whatsapp_order_gigante_se_rechaza(self):
-        backend.carritos_por_confirmar.clear()
         with self.Session() as db:
             negocio = Negocio(
                 nombre="Negocio WA",
@@ -352,9 +351,12 @@ class TestBloque3Auth(unittest.TestCase):
         }
         backend.procesar_mensaje_whatsapp(mensaje, phone_number_id="1234567890")
 
-        self.assertNotIn(
-            (negocio_id, "5219990000000"), backend.carritos_por_confirmar
-        )
+        with self.Session() as db:
+            self.assertIsNone(db.scalar(
+                select(CarritoPendiente).where(
+                    CarritoPendiente.negocio_id == negocio_id
+                )
+            ))
         self.assertTrue(any("demasiado grande" in texto for _, texto in self.enviados))
 
 

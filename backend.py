@@ -4,7 +4,6 @@ import json
 import os
 import re
 import secrets
-import threading
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -22,6 +21,7 @@ load_dotenv()
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
 from database import SessionLocal
 from models import (
+    CarritoPendiente,
     CuentaCobro,
     Membresia,
     Negocio,
@@ -68,10 +68,8 @@ if ES_PRODUCCION and not AUTH_TOKEN_SECRET:
 
 
 VIGENCIA_SEGUNDOS = int(os.getenv("VIGENCIA_SEGUNDOS", "600"))
-
-# CARRITOS EN ESPERA(negocio_id, telefono)
-carritos_por_confirmar: dict[tuple[int, str], dict] = {}
-candado = threading.Lock()
+# Tiempo para que el cliente confirme el carrito mostrado por WhatsApp.
+CART_TTL_SECONDS = int(os.getenv("CART_TTL_SECONDS", str(VIGENCIA_SEGUNDOS)))
 
 #LO QUE APARECE EN BD
 
@@ -180,6 +178,160 @@ def texto_resumen(lineas: list[dict], total: Decimal) -> str:
         for l in lineas
     ]
     return "\n".join(renglones) + f"\n\n*Total: ${total:.2f} MXN*"
+
+
+def _hash_token_carrito(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _guardar_carrito_pendiente(
+    negocio_id: int, telefono: str, lineas: list[dict], total: Decimal
+) -> str:
+    """Persiste el carrito y devuelve el token (en claro) para los botones."""
+    token = secrets.token_urlsafe(24)
+    lineas_json = json.dumps(
+        [
+            {
+                "producto_id": l["producto_id"],
+                "sku": l.get("sku"),
+                "nombre": l.get("nombre"),
+                "cantidad": l["cantidad"],
+                "precio_unitario": str(l["precio_unitario"]),
+                "subtotal": str(l.get("subtotal", Decimal("0"))),
+            }
+            for l in lineas
+        ],
+        ensure_ascii=False,
+    )
+    ahora = datetime.now(timezone.utc)
+    expira_en = ahora + timedelta(seconds=CART_TTL_SECONDS)
+    token_hash = _hash_token_carrito(token)
+
+    with SessionLocal() as db:
+        existente = db.scalar(
+            select(CarritoPendiente).where(
+                CarritoPendiente.negocio_id == negocio_id,
+                CarritoPendiente.telefono_cliente == telefono,
+            ).with_for_update()
+        )
+        if existente is not None:
+            existente.lineas_json = lineas_json
+            existente.total = total
+            existente.token_hash = token_hash
+            existente.creado_en = ahora
+            existente.expira_en = expira_en
+        else:
+            db.add(CarritoPendiente(
+                negocio_id=negocio_id,
+                telefono_cliente=telefono,
+                lineas_json=lineas_json,
+                total=total,
+                token_hash=token_hash,
+                creado_en=ahora,
+                expira_en=expira_en,
+            ))
+        db.commit()
+    return token
+
+
+def _leer_lineas_carrito(lineas_json: str) -> list[dict] | None:
+    try:
+        datos = json.loads(lineas_json)
+        return [
+            {
+                "producto_id": int(l["producto_id"]),
+                "sku": l.get("sku"),
+                "nombre": l.get("nombre"),
+                "cantidad": int(l["cantidad"]),
+                "precio_unitario": Decimal(str(l["precio_unitario"])),
+                "subtotal": Decimal(str(l["subtotal"])),
+            }
+            for l in datos
+        ]
+    except (TypeError, ValueError, KeyError, InvalidOperation):
+        return None
+
+
+def _revalidar_lineas_carrito(db, negocio_id: int, lineas: list[dict]):
+    """Reexige productos activos del negocio y precios sin cambios.
+
+    Devuelve (lineas, total) o None si algo cambió desde que se mostró el
+    resumen al cliente: confirmar un precio distinto al mostrado sería
+    incorrecto.
+    """
+    nuevas = []
+    total = Decimal("0.00")
+    for linea in lineas:
+        producto = db.get(Producto, linea["producto_id"])
+        if (
+            producto is None
+            or producto.negocio_id != negocio_id
+            or not producto.activo
+            or Decimal(str(producto.precio)) != Decimal(str(linea["precio_unitario"]))
+            or not (1 <= int(linea["cantidad"]) <= MAX_CANTIDAD_POR_ITEM)
+        ):
+            return None
+        subtotal = (
+            Decimal(str(producto.precio)) * int(linea["cantidad"])
+        ).quantize(Decimal("0.01"))
+        nuevas.append({
+            "producto_id": producto.id,
+            "sku": producto.sku,
+            "nombre": producto.nombre,
+            "cantidad": int(linea["cantidad"]),
+            "precio_unitario": Decimal(str(producto.precio)),
+            "subtotal": subtotal,
+        })
+        total += subtotal
+    return nuevas, total.quantize(Decimal("0.01"))
+
+
+def _reclamar_carrito(negocio_id: int, telefono: str, token: str):
+    """Consume el carrito si el token coincide. Devuelve (estado, lineas, total)."""
+    with SessionLocal() as db:
+        carrito = db.scalar(
+            select(CarritoPendiente).where(
+                CarritoPendiente.negocio_id == negocio_id,
+                CarritoPendiente.telefono_cliente == telefono,
+            ).with_for_update()
+        )
+        if carrito is None:
+            return "no_encontrado", None, None
+        if not token or not hmac.compare_digest(
+            _hash_token_carrito(token), carrito.token_hash
+        ):
+            return "token_invalido", None, None
+        if carrito.expira_en <= datetime.now(timezone.utc):
+            db.delete(carrito)
+            db.commit()
+            return "expirado", None, None
+        lineas = _leer_lineas_carrito(carrito.lineas_json)
+        total = carrito.total
+        db.delete(carrito)
+        db.commit()
+        if lineas is None:
+            return "no_encontrado", None, None
+        return "ok", lineas, Decimal(str(total))
+
+
+def _cancelar_carrito(negocio_id: int, telefono: str, token: str) -> str:
+    with SessionLocal() as db:
+        carrito = db.scalar(
+            select(CarritoPendiente).where(
+                CarritoPendiente.negocio_id == negocio_id,
+                CarritoPendiente.telefono_cliente == telefono,
+            ).with_for_update()
+        )
+        if carrito is None:
+            return "no_encontrado"
+        if not token or not hmac.compare_digest(
+            _hash_token_carrito(token), carrito.token_hash
+        ):
+            return "token_invalido"
+        expirado = carrito.expira_en <= datetime.now(timezone.utc)
+        db.delete(carrito)
+        db.commit()
+        return "expirado" if expirado else "ok"
 
 
 def registrar_evento_pedido(
@@ -784,34 +936,54 @@ def procesar_mensaje_whatsapp(mensaje: dict, phone_number_id: str | None = None)
         if not lineas:
             enviar_texto(telefono, "No pude reconocer los productos de tu pedido. Intenta de nuevo desde el catálogo.")
             return
+        if not telefono:
+            return
 
-        with candado:
-            carritos_por_confirmar[(negocio_id, telefono)] = {"lineas": lineas, "total": total}
-
+        token_carrito = _guardar_carrito_pendiente(negocio_id, telefono, lineas, total)
         texto = "Este es tu pedido:\n\n" + texto_resumen(lineas, total) + "\n\n¿Lo confirmas?"
-        enviar_botones(telefono, texto, [("confirmar", "Confirmar"), ("cancelar", "Cancelar")])
+        enviar_botones(telefono, texto, [
+            (f"confirmar:{token_carrito}", "Confirmar"),
+            (f"cancelar:{token_carrito}", "Cancelar"),
+        ])
         return
 
     if tipo == "interactive":
         id_boton = mensaje.get("interactive", {}).get("button_reply", {}).get("id")
-        if id_boton == "cancelar":
-            with candado:
-                carritos_por_confirmar.pop((negocio_id, telefono), None)
-            enviar_texto(telefono, "Pedido cancelado. Cuando quieras, envía uno nuevo desde el catálogo.")
+        accion, _, token_boton = (
+            id_boton.partition(":") if isinstance(id_boton, str) else ("", "", "")
+        )
+        if accion == "cancelar":
+            estado_cancelacion = _cancelar_carrito(negocio_id, telefono, token_boton)
+            if estado_cancelacion == "ok":
+                enviar_texto(telefono, "Pedido cancelado. Cuando quieras, envía uno nuevo desde el catálogo.")
+            elif estado_cancelacion == "expirado":
+                enviar_texto(telefono, "Tu pedido por confirmar ya expiró. Envía uno nuevo desde el catálogo.")
+            else:
+                enviar_texto(telefono, "No encuentro un pedido por cancelar. Envíalo desde el catálogo.")
 
-        elif id_boton == "confirmar":
-            with candado:
-                carrito = carritos_por_confirmar.pop((negocio_id, telefono), None)
-
-            if carrito is None:
+        elif accion == "confirmar":
+            estado_carrito, lineas_carrito, total_carrito = _reclamar_carrito(
+                negocio_id, telefono, token_boton
+            )
+            if estado_carrito == "expirado":
+                enviar_texto(telefono, "Tu pedido por confirmar ya expiró. Envía uno nuevo desde el catálogo.")
+                return
+            if estado_carrito != "ok":
                 enviar_texto(telefono, "No encuentro un pedido por confirmar. Envíalo desde el catálogo.")
                 return
+
+            with SessionLocal() as db:
+                validadas = _revalidar_lineas_carrito(db, negocio_id, lineas_carrito)
+            if validadas is None:
+                enviar_texto(telefono, "Algunos productos o precios cambiaron. Envía tu pedido de nuevo desde el catálogo para revisar el total actualizado.")
+                return
+            lineas_carrito, total_carrito = validadas
 
             pedido_dict, respuesta_pey, _ = crear_orden_y_cobrar(
                 negocio_id=negocio_id,
                 telefono=telefono,
-                lineas=carrito["lineas"],
-                total=carrito["total"],
+                lineas=lineas_carrito,
+                total=total_carrito,
             )
             if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
                 enviar_texto(telefono, "Recibimos tu pedido y estamos verificando tu cobro. No realices ningún pago todavía; te avisaremos en cuanto esté confirmado.")
