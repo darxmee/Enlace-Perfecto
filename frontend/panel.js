@@ -2,6 +2,8 @@ const estado = {
   token: sessionStorage.getItem("enlace_token") || "",
   negocioId: Number(sessionStorage.getItem("enlace_negocio_id") || 0) || null,
   negocios: [],
+  pedidos: [],
+  filtro: "todos",
   timer: null,
 };
 
@@ -22,6 +24,11 @@ const els = {
   countPagado: document.getElementById("countPagado"),
   countListo: document.getElementById("countListo"),
   countEntregado: document.getElementById("countEntregado"),
+  amountPendiente: document.getElementById("amountPendiente"),
+  amountPagado: document.getElementById("amountPagado"),
+  amountListo: document.getElementById("amountListo"),
+  amountEntregado: document.getElementById("amountEntregado"),
+  filterButtons: document.querySelectorAll("[data-filtro]"),
   listaPagados: document.getElementById("listaPagados"),
   listaListos: document.getElementById("listaListos"),
   listaPendientes: document.getElementById("listaPendientes"),
@@ -141,7 +148,7 @@ function tarjetaPedido(pedido, accion) {
   folio.textContent = pedido.folio;
 
   const pill = document.createElement("span");
-  pill.className = "pill";
+  pill.className = `pill estado-${String(pedido.estado || "").toLowerCase()}`;
   pill.textContent = etiquetasEstado[pedido.estado] || pedido.estado;
 
   cabecera.append(folio, pill);
@@ -152,18 +159,20 @@ function tarjetaPedido(pedido, accion) {
   productos.textContent = (pedido.productos || []).join(" · ") || "Sin productos";
   articulo.appendChild(productos);
 
+  const monto = document.createElement("p");
+  monto.className = "pedido-amount";
+  monto.textContent = formatoMoneda.format(pedido.total || 0);
+  articulo.appendChild(monto);
+
   const meta = document.createElement("p");
   meta.className = "pedido-meta";
-  const total = document.createElement("span");
-  total.className = "pedido-total";
-  total.textContent = formatoMoneda.format(pedido.total || 0);
   const resto = document.createElement("span");
-  resto.textContent = ` · ${pedido.creado || ""} · Tel. ${pedido.telefono || ""}`;
+  resto.textContent = `${pedido.creado || ""} · Tel. ${pedido.telefono || ""}`;
   if (pedido.estado === "PENDIENTE" && pedido.segundos_restantes != null) {
     const minutos = Math.ceil(pedido.segundos_restantes / 60);
     resto.textContent += ` · vence en ${minutos} min`;
   }
-  meta.append(total, resto);
+  meta.append(resto);
   articulo.appendChild(meta);
 
   if (accion) articulo.appendChild(accionPedido(pedido, accion.ruta, accion.etiqueta));
@@ -180,16 +189,28 @@ function renderGrupo(contenedor, pedidos, textoVacio, accion) {
 }
 
 function renderizar(pedidos) {
+  estado.pedidos = pedidos;
   const porEstado = (estadoPedido) => pedidos.filter((p) => p.estado === estadoPedido);
+  const suma = (lista) =>
+    formatoMoneda.format(lista.reduce((acc, p) => acc + Number(p.total || 0), 0));
   const pendientes = porEstado("PENDIENTE");
   const pagados = porEstado("PAGADO");
   const listos = porEstado("LISTO");
   const entregados = porEstado("ENTREGADO");
 
   els.countPendiente.textContent = String(pendientes.length);
+  els.amountPendiente.textContent = suma(pendientes);
   els.countPagado.textContent = String(pagados.length);
+  els.amountPagado.textContent = suma(pagados);
   els.countListo.textContent = String(listos.length);
+  els.amountListo.textContent = suma(listos);
   els.countEntregado.textContent = String(entregados.length);
+  els.amountEntregado.textContent = suma(entregados);
+
+  document.querySelectorAll("[data-estado]").forEach((seccion) => {
+    seccion.hidden =
+      estado.filtro !== "todos" && seccion.dataset.estado !== estado.filtro;
+  });
 
   renderGrupo(els.listaPagados, pagados, "No hay pedidos pagados esperando preparación.", {
     ruta: "listo",
@@ -285,6 +306,16 @@ els.negocioSelect.addEventListener("change", async () => {
   } catch (error) {
     mostrarError(els.panelError, error.message);
   }
+});
+
+els.filterButtons.forEach((boton) => {
+  boton.addEventListener("click", () => {
+    estado.filtro = boton.dataset.filtro;
+    els.filterButtons.forEach((otro) =>
+      otro.classList.toggle("active", otro === boton)
+    );
+    renderizar(estado.pedidos);
+  });
 });
 
 els.refreshBtn.addEventListener("click", async () => {

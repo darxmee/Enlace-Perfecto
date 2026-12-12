@@ -148,6 +148,16 @@ h1 {
   color: var(--muted);
 }
 
+.trust-list {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  margin: 20px 0 0;
+  padding: 0;
+  color: var(--green-dark);
+  font-weight: 750;
+}
+
 .login-card {
   max-width: 560px;
   margin: 34px auto 0;
@@ -273,8 +283,23 @@ select:focus {
   gap: 6px;
 }
 
+.dash-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.dash-head h2 {
+  margin: 0;
+  font-size: clamp(1.8rem, 5vw, 2.4rem);
+  letter-spacing: -0.02em;
+}
+
 .updated {
-  margin: 14px 4px 0;
+  margin: 0;
   color: var(--muted);
   font-size: 0.9rem;
   font-weight: 650;
@@ -303,6 +328,43 @@ select:focus {
   font-size: 2rem;
   font-weight: 900;
   color: var(--ink);
+  line-height: 1;
+}
+
+.stat-amount {
+  color: var(--green-dark);
+  font-size: 1.15rem;
+  font-weight: 900;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.filter-btn {
+  min-height: 56px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 2px solid var(--border);
+  background: #fff;
+  color: var(--green-dark);
+  font: inherit;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.filter-btn.active {
+  border-color: var(--green-dark);
+  background: var(--green-dark);
+  color: #fff;
+}
+
+.filter-btn:focus-visible {
+  outline: 4px solid #679c76;
+  outline-offset: 3px;
 }
 
 .board-section {
@@ -333,7 +395,7 @@ select:focus {
 
 .pedido {
   border: 1px solid var(--border);
-  border-left: 8px solid var(--green-light);
+  border-left: 8px solid var(--green);
   border-radius: 20px;
   padding: 18px;
   background: #ffffff;
@@ -361,6 +423,27 @@ select:focus {
   font-weight: 850;
 }
 
+.pill.estado-pendiente {
+  background: var(--disabled-bg);
+  color: var(--muted);
+}
+
+.pill.estado-pagado {
+  background: var(--green-light);
+  color: var(--ink);
+}
+
+.pill.estado-listo {
+  background: var(--green-dark);
+  color: #fff;
+}
+
+.pill.estado-entregado {
+  background: transparent;
+  border: 2px solid var(--green);
+  color: var(--green-dark);
+}
+
 .pedido-productos {
   margin: 10px 0 0;
   font-size: 1.05rem;
@@ -373,9 +456,12 @@ select:focus {
   line-height: 1.55;
 }
 
-.pedido-total {
+.pedido-amount {
+  margin: 10px 0 0;
   color: var(--ink);
+  font-size: 1.55rem;
   font-weight: 900;
+  letter-spacing: -0.01em;
 }
 
 footer {

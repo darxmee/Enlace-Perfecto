@@ -19,6 +19,8 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertIn("/tutorial-assets/styles.css", contenido)
         self.assertIn("/tutorial-assets/app.js", contenido)
         self.assertIn('href="/panel"', contenido)
+        self.assertIn("Pago confirmado por Pey", contenido)
+        self.assertIn("mock-qr", contenido)
         self.assertIn("Volver al inicio de sesión", contenido)
         self.assertIn("← Iniciar sesión", contenido)
 
@@ -41,6 +43,7 @@ class TestFrontendTutorial(unittest.TestCase):
             self.assertEqual(js.status_code, 200)
             contenido_js = js.get_data(as_text=True)
         self.assertIn("Tu cliente pide en WhatsApp", contenido_js)
+        self.assertIn("CoDi · Pey", contenido_js)
         self.assertIn("Paga con QR CoDi", contenido_js)
         self.assertIn("Tú preparas y entregas", contenido_js)
         self.assertNotIn("btnCliente", contenido_js)
@@ -56,6 +59,9 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertIn('id="negocioSelect"', contenido)
         self.assertIn("/tutorial-assets/panel.css", contenido)
         self.assertIn("/tutorial-assets/panel.js", contenido)
+        self.assertIn('data-filtro="PAGADO"', contenido)
+        self.assertIn('id="amountPagado"', contenido)
+        self.assertIn("Pago confirmado por Pey", contenido)
 
         with self.client.get("/tutorial-assets/panel.css") as css:
             self.assertEqual(css.status_code, 200)
@@ -67,6 +73,8 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertIn("/auth/login", contenido_js)
         self.assertIn("/api/me", contenido_js)
         self.assertIn("/api/pedidos", contenido_js)
+        self.assertIn("amountPagado", contenido_js)
+        self.assertIn("estado.filtro", contenido_js)
 
 
 if __name__ == "__main__":

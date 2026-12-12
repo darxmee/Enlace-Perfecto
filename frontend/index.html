@@ -25,18 +25,50 @@
     </header>
 
     <main>
-      <section class="hero">
-        <p class="eyebrow">Para tu negocio · Tutorial rápido</p>
-        <h1>
-          Tu cliente pide por WhatsApp.<br />
-          <span class="gradient-text">Tú cobras con CoDi.</span>
-        </h1>
-        <p class="lead">
-          Tu cliente nunca sale de <strong>WhatsApp</strong>. Tú solo ves el
-          pedido, confirmas el pago y lo entregas.
-        </p>
+      <section class="hero hero-layout">
+        <div class="hero-copy">
+          <p class="eyebrow">Para tu negocio · Tutorial rápido</p>
+          <h1>
+            Tu cliente pide por WhatsApp.<br />
+            <span class="gradient-text">Tú cobras con CoDi.</span>
+          </h1>
+          <p class="lead">
+            Tu cliente nunca sale de <strong>WhatsApp</strong>. Tú solo ves el
+            pedido, confirmas el pago y lo entregas.
+          </p>
 
-        <a class="cta-big" href="#tutorial">Ver el tutorial ↓</a>
+          <a class="cta-big" href="#tutorial">Ver cómo funciona ↓</a>
+
+          <ul class="trust-strip" aria-label="Señales de confianza">
+            <li>✓ Pago confirmado por Pey</li>
+            <li>✓ Monto exacto validado</li>
+            <li>✓ Sin preparar sin pago</li>
+          </ul>
+        </div>
+
+        <div class="payment-visual" aria-hidden="true">
+          <article class="mock-card mock-chat">
+            <header>
+              <span class="mock-avatar">WA</span>
+              <span>Pedido · EP-1-0001</span>
+            </header>
+            <p class="mock-line"><span>2 × Taco</span><strong>$100.00</strong></p>
+            <p class="mock-hint">¿Confirmas tu pedido?</p>
+            <div class="mock-buttons">
+              <span class="mock-btn primary">Confirmar</span>
+              <span class="mock-btn">Cancelar</span>
+            </div>
+          </article>
+
+          <article class="mock-card mock-qr">
+            <div class="qr-pattern"><span>EP</span></div>
+            <strong class="mock-amount">$100.00 MXN</strong>
+            <span class="mock-caption">QR CoDi · ilustrativo</span>
+            <span class="mock-pill">Pagado ✓</span>
+          </article>
+
+          <div class="mock-toast">✓ Pago confirmado · Monto exacto</div>
+        </div>
       </section>
 
       <section id="tutorial" class="card tutorial-card" aria-live="polite">
@@ -48,39 +80,50 @@
           <span id="progressFill"></span>
         </div>
 
-        <div class="step-icon" id="stepIcon" aria-hidden="true">01</div>
-        <h2 id="stepTitle">Tu cliente pide en WhatsApp</h2>
-        <p id="stepDesc" class="step-desc"></p>
-        <p id="stepTip" class="tip"></p>
+        <div class="tutorial-layout">
+          <aside class="step-visual" aria-hidden="true">
+            <span id="stepIcon" class="step-icon">01</span>
+            <span id="stepTag" class="step-tag">WhatsApp</span>
+          </aside>
 
-        <div class="tutorial-actions">
-          <button id="prevBtn" class="btn secondary" type="button" disabled>
-            ← Atrás
-          </button>
-          <button id="nextBtn" class="btn primary" type="button">
-            Siguiente →
-          </button>
+          <div class="tutorial-content">
+            <h2 id="stepTitle">Tu cliente pide en WhatsApp</h2>
+            <p id="stepDesc" class="step-desc"></p>
+            <p id="stepTip" class="tip"></p>
+
+            <div class="tutorial-actions">
+              <button id="prevBtn" class="btn secondary" type="button" disabled>
+                ← Atrás
+              </button>
+              <button id="nextBtn" class="btn primary" type="button">
+                Siguiente →
+              </button>
+            </div>
+
+            <a class="back-to-panel" href="/panel">← Volver al inicio de sesión</a>
+          </div>
         </div>
-
-        <a class="back-to-panel" href="/panel">← Volver al inicio de sesión</a>
       </section>
 
-      <section class="features" aria-label="Así funciona">
-        <article class="feature">
-          <span class="feature-icon" aria-hidden="true">WA</span>
-          <h3>Por WhatsApp</h3>
-          <p>Todo el pedido ocurre en el chat que ya conoces.</p>
-        </article>
-        <article class="feature">
-          <span class="feature-icon" aria-hidden="true">QR</span>
-          <h3>QR con CoDi</h3>
-          <p>Tu cliente paga desde su banca móvil, sin teclear referencias.</p>
-        </article>
-        <article class="feature">
-          <span class="feature-icon" aria-hidden="true">OK</span>
-          <h3>Pago confirmado</h3>
-          <p>Solo preparas pedidos cuando el pago ya se validó.</p>
-        </article>
+      <section aria-label="Seguridad y confianza">
+        <h2 class="section-title">Confianza para cobrar</h2>
+        <div class="features">
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">WA</span>
+            <h3>Tu cliente, en WhatsApp</h3>
+            <p>No necesita otra app ni crear cuenta en la web.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">QR</span>
+            <h3>Referencia exacta</h3>
+            <p>Validamos monto y referencia antes de marcar PAGADO.</p>
+          </article>
+          <article class="feature">
+            <span class="feature-icon" aria-hidden="true">OK</span>
+            <h3>Historial por pedido</h3>
+            <p>Cada cambio guarda usuario, fecha y negocio.</p>
+          </article>
+        </div>
       </section>
     </main>
 

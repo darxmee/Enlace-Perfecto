@@ -34,6 +34,12 @@
           sigue en WhatsApp: aquí solo gestionas tu operación.
         </p>
 
+        <ul class="trust-list">
+          <li>✓ Pago confirmado por Pey</li>
+          <li>✓ Solo preparas pedidos pagados</li>
+          <li>✓ Historial por usuario y negocio</li>
+        </ul>
+
         <form id="loginForm" novalidate>
           <label for="email">Correo electrónico</label>
           <input
@@ -65,6 +71,14 @@
 
       <!-- Tablero -->
       <section id="appView" hidden>
+        <div class="dash-head">
+          <div>
+            <p class="eyebrow">Resumen</p>
+            <h2>Tu operación</h2>
+          </div>
+          <p id="updatedAt" class="updated"></p>
+        </div>
+
         <div class="toolbar card">
           <div class="toolbar-field grow">
             <label for="negocioSelect">Negocio</label>
@@ -75,43 +89,54 @@
         </div>
 
         <p id="panelError" class="error banner" role="alert" hidden></p>
-        <p id="updatedAt" class="updated"></p>
 
         <div class="stats" aria-label="Resumen de pedidos">
           <article class="stat">
             <span id="countPendiente" class="stat-num">0</span>
+            <span id="amountPendiente" class="stat-amount">$0</span>
             <span>Por cobrar</span>
           </article>
           <article class="stat">
             <span id="countPagado" class="stat-num">0</span>
+            <span id="amountPagado" class="stat-amount">$0</span>
             <span>Pagados</span>
           </article>
           <article class="stat">
             <span id="countListo" class="stat-num">0</span>
+            <span id="amountListo" class="stat-amount">$0</span>
             <span>Listos</span>
           </article>
           <article class="stat">
             <span id="countEntregado" class="stat-num">0</span>
+            <span id="amountEntregado" class="stat-amount">$0</span>
             <span>Entregados</span>
           </article>
         </div>
 
-        <section class="board-section card">
+        <div class="filter-row" role="group" aria-label="Filtrar pedidos por estado">
+          <button class="filter-btn active" type="button" data-filtro="todos">Todos</button>
+          <button class="filter-btn" type="button" data-filtro="PAGADO">Pagados</button>
+          <button class="filter-btn" type="button" data-filtro="LISTO">Listos</button>
+          <button class="filter-btn" type="button" data-filtro="PENDIENTE">Por cobrar</button>
+          <button class="filter-btn" type="button" data-filtro="ENTREGADO">Entregados</button>
+        </div>
+
+        <section class="board-section card" data-estado="PAGADO">
           <h2>Pagados · por preparar</h2>
           <div id="listaPagados" class="pedido-list"></div>
         </section>
 
-        <section class="board-section card">
+        <section class="board-section card" data-estado="LISTO">
           <h2>Listos · para entregar</h2>
           <div id="listaListos" class="pedido-list"></div>
         </section>
 
-        <section class="board-section card">
+        <section class="board-section card" data-estado="PENDIENTE">
           <h2>Pendientes de pago</h2>
           <div id="listaPendientes" class="pedido-list"></div>
         </section>
 
-        <section class="board-section card">
+        <section class="board-section card" data-estado="ENTREGADO">
           <h2>Entregados recientes</h2>
           <div id="listaEntregados" class="pedido-list"></div>
         </section>
