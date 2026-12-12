@@ -1,6 +1,6 @@
-# Enlace Perfecto
+# ✨ Enlace Perfecto
 
-**De la conversación al cobro en un paso, con un tablero para tu negocio.**
+### *De la conversación al cobro en un paso con un tablero en tiempo real.*
 
 Proyecto del **Cursor Hackathon México 2026**.
 
@@ -11,11 +11,11 @@ Enlace Perfecto conecta el catálogo de **WhatsApp Business** con cobros **QR Co
 
 ---
 
-## El problema
+## 😟 El problema
 
 Los pequeños negocios empiezan por WhatsApp, con poco volumen de venta y con miedo. Reciben un pedido, esperan que el pago se refleje en su banca o confían en el comprobante de pago y comienzan a elaborarlo; esto toma demasiado tiempo y llega a perder el control si las ventas suben: queda menos tiempo para contestar los mensajes y esperar el pago. Debido a esto, muchos pedidos no proceden al pago por el flujo lento de atención. Los emprendedores se ven orillados a exponerse al fraude, confiando en comprobantes que son fácilmente alterados.
 
-## La propuesta
+## 💡 La propuesta
 
 Una plataforma que enlace WhatsApp Business con el sistema de pagos CoDi para automatizar los cobros. Este sistema busca enlazar dos grandes plataformas con un tablero que lleva un registro en tiempo real de los pedidos y los pagos correspondientes. Utilizando la función de catálogo de WhatsApp Business como base para proceder al pago, el cual se realizará con CoDi garantizando rapidez y seguridad, el sistema acompañará al cliente a través de las plataformas ya mencionadas, recolectando datos y reflejándolos de forma clara en el tablero del emprendedor, que autoriza el inicio de elaboración solo tras validar el pago. Logrando así una comunicación clara con los clientes y garantizando seguridad, esto con varios controles que forman una barrera que protege tanto a los clientes como a los emprendedores, reduciendo así el fraude y la desconfianza de los clientes.
 
