@@ -36,8 +36,6 @@ PEY_API_KEY = os.getenv("PEY_API_KEY", "").strip()
 #FALTA EN EL ENV necesita el URL
 PEY_WEBHOOK_SECRET = os.getenv("PEY_WEBHOOK_SECRET", "").strip()
 PEY_URL_COBRO = os.getenv("PEY_URL_COBRO", "https://api.pey.mx/codi/qr").strip()
-# YA ESTÁ EN EL ENV, falta autorizacion
-PEY_DEFAULT_BANK_ACCOUNT_ID = os.getenv("PEY_BANK_ACCOUNT_ID", "").strip()
 
 #TRAE DEL ENV DATOS DE META
 WHATSAPP_TOKEN = os.getenv("WHATSAPP_TOKEN", "").strip()
@@ -47,9 +45,12 @@ WHATSAPP_APP_SECRET = os.getenv("WHATSAPP_APP_SECRET", "").strip()
 # ACTUALIZAR ANTES DE ENERO 2027
 WHATSAPP_VERSION_API = os.getenv("WHATSAPP_VERSION_API", "v26.0").strip()
 
-# CAMBIAR A TRUE PARA SIMULACIONES, si se deja en true pueden simular cobros, QUITAR despues
+# MODO_SIMULADO evita llamar a Pey, pero nunca debe activarse en producción:
+# permitiría crear pedidos sin un cobro real asociado.
 MODO_SIMULADO = os.getenv("MODO_SIMULADO", "false").lower() == "true"
-EXPOSE_SIMULATE_ROUTES = os.getenv("EXPOSE_SIMULATE_ROUTES", "false").lower() == "true"
+ES_PRODUCCION = os.getenv("FLASK_ENV", "development").lower() in {"production", "prod"}
+if MODO_SIMULADO and ES_PRODUCCION:
+    raise RuntimeError("MODO_SIMULADO no puede estar activo en producción")
 
 
 VIGENCIA_SEGUNDOS = int(os.getenv("VIGENCIA_SEGUNDOS", "600"))
@@ -70,27 +71,28 @@ ESTADO_CANCELADA = "CANCELADA"
 
 #AISLAMIENTO POR NEGOCIO
 def obtener_negocio_para_whatsapp(db, phone_number_id: str | None) -> Negocio | None:
-    """Identifica el negocio asociado al `phone_number_id` de Meta."""
-    if phone_number_id:
-        negocio = db.scalar(
-            select(Negocio).where(
-                Negocio.whatsapp_phone_number_id == phone_number_id,
-                Negocio.activo.is_(True),
-            )
-        )
-        if negocio:
-            return negocio
+    """Identifica el negocio asociado al `phone_number_id` de Meta.
 
-    #QUITAR CUANDO YA FUNCIONE, Puede mandar mensajes a otros negocios por accidente, solo es por mientras
-    if not WHATSAPP_PHONE_NUMBER_ID:
-        return db.scalar(select(Negocio).where(Negocio.activo.is_(True)).order_by(Negocio.id))
-    return None
+    Sin un phone_number_id explícito no se asigna ningún negocio: elegir el
+    primero activo mezclaría mensajes, pedidos y cobros entre clientes.
+    """
+    if not phone_number_id:
+        return None
+    return db.scalar(
+        select(Negocio).where(
+            Negocio.whatsapp_phone_number_id == phone_number_id,
+            Negocio.activo.is_(True),
+        )
+    )
 
 
 def obtener_cuenta_cobro_negocio(db, negocio_id: int) -> CuentaCobro | None:
-    """Obtiene la cuenta de cobro del negocio (regla actual: 1 cuenta por negocio)."""
+    """Obtiene únicamente la cuenta de cobro activa del negocio."""
     return db.scalar(
-        select(CuentaCobro).where(CuentaCobro.negocio_id == negocio_id)
+        select(CuentaCobro).where(
+            CuentaCobro.negocio_id == negocio_id,
+            CuentaCobro.estado == "ACTIVE",
+        )
     )
 
 
@@ -295,9 +297,12 @@ def crear_orden_y_cobrar(negocio_id: int, telefono: str, lineas: list[dict], tot
         if negocio is None or not negocio.activo:
             return None, None, "Negocio no encontrado o inactivo"
 
-        # Garantiza usar únicamente la cuenta de cobro del propio negocio
+        # Usar únicamente la cuenta activa del propio negocio. Nunca una
+        # cuenta global: un cobro al negocio equivocado es pérdida directa.
         cuenta = obtener_cuenta_cobro_negocio(db, negocio.id)
-        bank_account_id = (cuenta.bank_account_id if cuenta else None) or PEY_DEFAULT_BANK_ACCOUNT_ID
+        if cuenta is None and not MODO_SIMULADO:
+            return None, None, "Negocio sin cuenta de cobro activa configurada"
+        bank_account_id = cuenta.bank_account_id if cuenta else None
 
         folio, num_ref = _generar_folio_y_ref(db, negocio.id)
 
@@ -575,7 +580,6 @@ def avisar_cobro_al_cliente(pedido_dict: dict):
 def inicio():
     return jsonify(
         app="Enlace Perfecto",
-        modo_simulado=MODO_SIMULADO,
         estado="funcionando",
     )
 
@@ -586,7 +590,12 @@ def verificar_whatsapp():
     token = request.args.get("hub.verify_token")
     reto = request.args.get("hub.challenge")
 
-    if modo == "subscribe" and WHATSAPP_VERIFY_TOKEN and token == WHATSAPP_VERIFY_TOKEN:
+    if (
+        modo == "subscribe"
+        and WHATSAPP_VERIFY_TOKEN
+        and token is not None
+        and hmac.compare_digest(token.encode(), WHATSAPP_VERIFY_TOKEN.encode())
+    ):
         return reto, 200
     return "Token de verificación incorrecto", 403
 
@@ -815,40 +824,15 @@ def api_entregar_pedido(pedido_id: int):
     return jsonify(pedido=pedido_dict), 200
 
 
-# SIMULACIONES PARA PRUEBAS (ACTIVAR ARRIBA CON True)
-if MODO_SIMULADO and EXPOSE_SIMULATE_ROUTES:
-
-    @app.route("/simulate/whatsapp-order", methods=["POST"])
-    def simular_pedido_whatsapp():
-        datos = request.get_json(silent=True) or {}
-        telefono = datos.get("telefono", "5219990000000")
-        mensaje_pedido = {
-            "id": f"sim-{datetime.now(timezone.utc).timestamp()}",
-            "from": telefono,
-            "type": "order",
-            "order": {"product_items": datos.get("items", [])},
-        }
-        procesar_mensaje_whatsapp(mensaje_pedido)
-        return jsonify(ok=True), 200
-
-    @app.route("/simulate/pago/<int:pedido_id>", methods=["POST"])
-    def simular_pago(pedido_id: int):
-        with SessionLocal() as db:
-            pedido = db.get(Pedido, pedido_id)
-            if pedido is None:
-                return jsonify(error="Pedido no encontrado"), 404
-            num_ref = pedido.num_ref
-            importe = pedido.importe
-
-        pagado, motivo = marcar_como_pagado(num_ref=num_ref, monto_raw=importe)
-        return jsonify(pagado=pagado, motivo=motivo), 200
+# Las simulaciones se hacen llamando directamente a los servicios en
+# pruebas locales; no se exponen endpoints HTTP de simulación porque
+# permitirían marcar pagos sin cobrarlos.
 
 
 if __name__ == "__main__":
     print("=" * 60)
     print(" Enlace Perfecto - backend iniciando")
     print(f" MODO_SIMULADO          : {MODO_SIMULADO}")
-    print(f" EXPOSE_SIMULATE_ROUTES : {EXPOSE_SIMULATE_ROUTES}")
     print(f" PEY_API_KEY            : {'configurada' if PEY_API_KEY else 'FALTA'}")
     print(f" PEY_WEBHOOK_SECRET     : {'configurado' if PEY_WEBHOOK_SECRET else 'PENDIENTE'}")
     print(f" WhatsApp token         : {'configurado' if WHATSAPP_TOKEN else 'FALTA'}")
