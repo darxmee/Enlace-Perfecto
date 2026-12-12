@@ -233,6 +233,22 @@ select:focus {
   font-size: 1.15rem;
 }
 
+#showRegisterBtn,
+#backToLoginBtn {
+  width: 100%;
+}
+
+.register-title {
+  margin: 28px 0 6px;
+  font-size: 1.35rem;
+}
+
+.register-hint {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 .btn.action {
   width: 100%;
   min-height: 68px;

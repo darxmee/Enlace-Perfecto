@@ -67,6 +67,58 @@
             Entrar al panel →
           </button>
         </form>
+
+        <button id="showRegisterBtn" class="btn secondary big" type="button">
+          ¿Es tu primer inicio? Crea tu cuenta
+        </button>
+
+        <form id="registerForm" novalidate hidden>
+          <h2 class="register-title">Crea tu cuenta y tu negocio</h2>
+          <p class="register-hint">
+            Esto solo funciona para la primera cuenta del sistema. Después,
+            el registro público se deshabilita.
+          </p>
+
+          <label for="regNegocioNombre">Nombre del negocio</label>
+          <input
+            id="regNegocioNombre"
+            name="negocio_nombre"
+            type="text"
+            autocomplete="organization"
+            required
+            placeholder="Ej. Taquería Luna"
+          />
+
+          <label for="regEmail">Tu correo electrónico</label>
+          <input
+            id="regEmail"
+            name="email"
+            type="email"
+            autocomplete="username"
+            required
+            placeholder="tu@negocio.com"
+          />
+
+          <label for="regPassword">Crea una contraseña</label>
+          <input
+            id="regPassword"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            required
+            placeholder="Mínimo 10 caracteres, con letras y números"
+          />
+
+          <p id="registerError" class="error" role="alert" hidden></p>
+
+          <button id="registerBtn" class="btn primary big" type="submit">
+            Crear cuenta y entrar →
+          </button>
+
+          <button id="backToLoginBtn" class="btn secondary big" type="button">
+            ← Ya tengo cuenta
+          </button>
+        </form>
       </section>
 
       <!-- Tablero -->

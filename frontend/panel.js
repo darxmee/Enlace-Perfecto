@@ -15,6 +15,14 @@ const els = {
   password: document.getElementById("password"),
   loginBtn: document.getElementById("loginBtn"),
   loginError: document.getElementById("loginError"),
+  showRegisterBtn: document.getElementById("showRegisterBtn"),
+  registerForm: document.getElementById("registerForm"),
+  registerBtn: document.getElementById("registerBtn"),
+  registerError: document.getElementById("registerError"),
+  regNegocioNombre: document.getElementById("regNegocioNombre"),
+  regEmail: document.getElementById("regEmail"),
+  regPassword: document.getElementById("regPassword"),
+  backToLoginBtn: document.getElementById("backToLoginBtn"),
   panelError: document.getElementById("panelError"),
   negocioSelect: document.getElementById("negocioSelect"),
   refreshBtn: document.getElementById("refreshBtn"),
@@ -81,9 +89,20 @@ async function api(ruta, opciones = {}) {
   return datos;
 }
 
+function mostrarAuth(esRegistro) {
+  els.loginForm.hidden = esRegistro;
+  els.showRegisterBtn.hidden = esRegistro;
+  els.registerForm.hidden = !esRegistro;
+  mostrarError(els.loginError, "");
+  mostrarError(els.registerError, "");
+  if (esRegistro) els.regNegocioNombre.focus();
+  else els.email.focus();
+}
+
 function mostrarLogin(mensaje) {
   els.loginView.hidden = false;
   els.appView.hidden = true;
+  mostrarAuth(false);
   mostrarError(els.loginError, mensaje || "");
   if (estado.timer) clearInterval(estado.timer);
   estado.timer = null;
@@ -270,6 +289,36 @@ async function cargarMe() {
     }, 10000);
   }
 }
+
+els.showRegisterBtn.addEventListener("click", () => mostrarAuth(true));
+els.backToLoginBtn.addEventListener("click", () => mostrarAuth(false));
+
+els.registerForm.addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  mostrarError(els.registerError, "");
+  els.registerBtn.disabled = true;
+  els.registerBtn.textContent = "Creando tu cuenta…";
+  try {
+    const datos = await api("/auth/register", {
+      metodo: "POST",
+      cuerpo: {
+        negocio_nombre: els.regNegocioNombre.value.trim(),
+        email: els.regEmail.value.trim(),
+        password: els.regPassword.value,
+      },
+    });
+    estado.token = datos.token;
+    sessionStorage.setItem("enlace_token", datos.token);
+    els.regPassword.value = "";
+    mostrarAuth(false);
+    await cargarMe();
+  } catch (error) {
+    mostrarError(els.registerError, error.message || "No pudimos crear tu cuenta.");
+  } finally {
+    els.registerBtn.disabled = false;
+    els.registerBtn.textContent = "Crear cuenta y entrar →";
+  }
+});
 
 els.loginForm.addEventListener("submit", async (evento) => {
   evento.preventDefault();
