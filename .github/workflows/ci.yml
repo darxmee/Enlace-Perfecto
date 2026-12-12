@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: enlace_test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: enlace_test_security
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U enlace_test -d enlace_test_security"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://enlace_test:test@localhost:5432/enlace_test_security
+      FLASK_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Pruebas
+        run: python -m unittest discover -s tests -v
+      - name: Auditoría de dependencias
+        run: |
+          python -m pip install pip-audit bandit
+          pip-audit -r requirements.txt
+          bandit -q backend.py auth.py database.py models.py rate_limit.py
+
+  migraciones:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: enlace_test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: enlace_test_security
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U enlace_test -d enlace_test_security"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://enlace_test:test@localhost:5432/enlace_test_security
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Migraciones completas desde cero
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+          alembic current
