@@ -233,9 +233,38 @@ select:focus {
   font-size: 1.15rem;
 }
 
-#showRegisterBtn,
 #backToLoginBtn {
   width: 100%;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 26px;
+}
+
+.auth-tab {
+  min-height: 64px;
+  border-radius: 18px;
+  border: 2px solid var(--border);
+  background: #fff;
+  color: var(--green-dark);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.auth-tab.active {
+  border-color: var(--green-dark);
+  background: var(--green-dark);
+  color: #fff;
+}
+
+.auth-tab:focus-visible {
+  outline: 4px solid #679c76;
+  outline-offset: 3px;
 }
 
 .register-title {

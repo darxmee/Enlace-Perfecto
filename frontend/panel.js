@@ -15,7 +15,8 @@ const els = {
   password: document.getElementById("password"),
   loginBtn: document.getElementById("loginBtn"),
   loginError: document.getElementById("loginError"),
-  showRegisterBtn: document.getElementById("showRegisterBtn"),
+  tabLoginBtn: document.getElementById("tabLoginBtn"),
+  tabRegisterBtn: document.getElementById("tabRegisterBtn"),
   registerForm: document.getElementById("registerForm"),
   registerBtn: document.getElementById("registerBtn"),
   registerError: document.getElementById("registerError"),
@@ -91,8 +92,9 @@ async function api(ruta, opciones = {}) {
 
 function mostrarAuth(esRegistro) {
   els.loginForm.hidden = esRegistro;
-  els.showRegisterBtn.hidden = esRegistro;
   els.registerForm.hidden = !esRegistro;
+  els.tabLoginBtn.classList.toggle("active", !esRegistro);
+  els.tabRegisterBtn.classList.toggle("active", esRegistro);
   mostrarError(els.loginError, "");
   mostrarError(els.registerError, "");
   if (esRegistro) els.regNegocioNombre.focus();
@@ -290,7 +292,8 @@ async function cargarMe() {
   }
 }
 
-els.showRegisterBtn.addEventListener("click", () => mostrarAuth(true));
+els.tabRegisterBtn.addEventListener("click", () => mostrarAuth(true));
+els.tabLoginBtn.addEventListener("click", () => mostrarAuth(false));
 els.backToLoginBtn.addEventListener("click", () => mostrarAuth(false));
 
 els.registerForm.addEventListener("submit", async (evento) => {

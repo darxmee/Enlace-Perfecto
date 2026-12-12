@@ -8,7 +8,7 @@
       content="Panel del negocio de Enlace Perfecto: pedidos pagados, listos y entregados."
     />
     <title>Panel del negocio · Enlace Perfecto</title>
-    <link rel="stylesheet" href="/tutorial-assets/panel.css" />
+    <link rel="stylesheet" href="/tutorial-assets/panel.css?v=3" />
   </head>
   <body>
     <div class="bg-orbs" aria-hidden="true">
@@ -40,6 +40,11 @@
           <li>✓ Historial por usuario y negocio</li>
         </ul>
 
+        <div class="auth-tabs" role="group" aria-label="Iniciar sesión o crear la primera cuenta">
+          <button id="tabLoginBtn" class="auth-tab active" type="button">Iniciar sesión</button>
+          <button id="tabRegisterBtn" class="auth-tab" type="button">Primer inicio</button>
+        </div>
+
         <form id="loginForm" novalidate>
           <label for="email">Correo electrónico</label>
           <input
@@ -67,10 +72,6 @@
             Entrar al panel →
           </button>
         </form>
-
-        <button id="showRegisterBtn" class="btn secondary big" type="button">
-          ¿Es tu primer inicio? Crea tu cuenta
-        </button>
 
         <form id="registerForm" novalidate hidden>
           <h2 class="register-title">Crea tu cuenta y tu negocio</h2>
@@ -199,6 +200,6 @@
       <p>Tu cliente pide y paga en WhatsApp · Tú gestionas aquí</p>
     </footer>
 
-    <script src="/tutorial-assets/panel.js"></script>
+    <script src="/tutorial-assets/panel.js?v=3"></script>
   </body>
 </html>

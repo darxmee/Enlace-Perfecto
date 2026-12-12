@@ -90,6 +90,9 @@ app = Flask(
 # evita agotar memoria con cargas gigantes.
 app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
 app.config["RATE_LIMIT_ENABLED"] = RATE_LIMIT_ENABLED
+# Frontend servido desde este proceso: evitar que el navegador reutilice
+# HTML/CSS/JS viejos tras un despliegue.
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 
 
 _configurar_logging()
