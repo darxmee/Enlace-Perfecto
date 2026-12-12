@@ -1,0 +1,41 @@
+# Producción: la BD debe ser externa/administrada vía DATABASE_URL.
+# Uso:
+#   set -a; source .env; set +a  (o exporta las variables en tu orquestador)
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Con proxy TLS embebido:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile proxy up -d --build
+services:
+  db:
+    profiles: ["local-db"]
+
+  app:
+    depends_on: !override {}
+    env_file:
+      - .env
+    environment:
+      FLASK_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es requerida y debe incluir sslmode=require, verify-ca o verify-full}
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-5000}:5000"
+
+  caddy:
+    profiles: ["proxy"]
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

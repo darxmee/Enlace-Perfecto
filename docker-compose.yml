@@ -1,0 +1,43 @@
+# Desarrollo local / smoke test con Docker.
+# El puerto de Postgres usa 15432 por defecto para no chocar con un
+# PostgreSQL local en 5432. Las credenciales por defecto son SOLO locales.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${DB_USER:-enlace_app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-enlace_dev_password}
+      POSTGRES_DB: ${DB_NAME:-enlace_perfecto}
+    ports:
+      - "${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - enlace_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    environment:
+      FLASK_ENV: ${FLASK_ENV:-development}
+      # Solo desarrollo local; en producción proviene de .env/secret manager.
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-dev-local-secret-change-me}
+      DATABASE_URL: postgresql+psycopg://${DB_USER:-enlace_app}:${DB_PASSWORD:-enlace_dev_password}@db:5432/${DB_NAME:-enlace_perfecto}
+      PEY_API_KEY: ${PEY_API_KEY:-}
+      PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:-}
+      PEY_URL_COBRO: ${PEY_URL_COBRO:-https://api.pey.mx/codi/qr}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERSION_API: ${WHATSAPP_VERSION_API:-v26.0}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-5050}:5000"
+
+volumes:
+  enlace_pgdata:
