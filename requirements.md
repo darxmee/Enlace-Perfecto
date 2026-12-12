@@ -1,3 +1,4 @@
+Alembic==1.20.1
 blinker==1.9.0
 certifi==2026.11.20
 charset-normalizer==3.5.3
