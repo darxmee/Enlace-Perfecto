@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import threading
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -313,16 +314,36 @@ def sacar_url_del_qr(respuesta_pey: dict) -> str | None:
     return None
 
 
+def _serializar_respuesta_pey(respuesta_pey) -> str | None:
+    """Persiste una representación acotada de la respuesta útil para conciliar."""
+    if respuesta_pey is None:
+        return None
+    try:
+        texto = json.dumps(respuesta_pey, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return None
+    if len(texto) > 20_000:
+        return json.dumps({"truncado": True})
+    return texto
+
+
 # PEDIDOS Y PAGOS
 def _generar_folio_y_ref(db, negocio_id: int) -> tuple[str, str]:
-    conteo = len(db.scalars(select(Pedido.id).where(Pedido.negocio_id == negocio_id)).all()) + 1
+    conteo = (
+        db.scalar(
+            select(func.count()).select_from(Pedido).where(Pedido.negocio_id == negocio_id)
+        )
+        or 0
+    ) + 1
     folio = f"EP-{negocio_id}-{conteo:04d}"
 
-    base_num = int(datetime.now(timezone.utc).strftime("%y%m%d%H%M%S")) * 100 + (conteo % 100)
-    num_ref = str(base_num)
-    while db.scalar(select(Pedido.id).where(Pedido.num_ref == num_ref)) is not None:
-        base_num += 1
-        num_ref = str(base_num)
+    # Referencia numérica pero impredecible (12 dígitos); la unicidad final
+    # la impone la BD y los choques se reintentan al insertar el pedido.
+    num_ref = ""
+    for _ in range(20):
+        num_ref = str(100_000_000_000 + secrets.randbelow(900_000_000_000))
+        if db.scalar(select(Pedido.id).where(Pedido.num_ref == num_ref)) is None:
+            break
 
     return folio, num_ref
 
@@ -343,41 +364,52 @@ def crear_orden_y_cobrar(negocio_id: int, telefono: str, lineas: list[dict], tot
             return None, None, "Negocio sin cuenta de cobro activa configurada"
         bank_account_id = cuenta.bank_account_id if cuenta else None
 
-        folio, num_ref = _generar_folio_y_ref(db, negocio.id)
-
-        pedido = Pedido(
-            negocio_id=negocio.id,
-            cuenta_cobro_id=cuenta.id if cuenta else None,
-            folio=folio,
-            num_ref=num_ref,
-            telefono_cliente=telefono,
-            importe=total,
-            estado=ESTADO_PENDIENTE,
-            creado_en=ahora,
-            expira_en=expira,
-        )
-        db.add(pedido)
-        db.flush()
-
-        for item in lineas:
-            db.add(
-                PedidoItem(
-                    pedido_id=pedido.id,
-                    producto_id=item["producto_id"],
-                    cantidad=item["cantidad"],
-                    precio_unitario=item["precio_unitario"],
+        # El folio se deriva de un conteo: dos creaciones concurrentes pueden
+        # proponer el mismo. La unicidad la impone la BD; reintentamos con
+        # folio/referencia nuevos antes de responder un error.
+        pedido = None
+        for intento in range(3):
+            try:
+                folio, num_ref = _generar_folio_y_ref(db, negocio.id)
+                pedido = Pedido(
+                    negocio_id=negocio.id,
+                    cuenta_cobro_id=cuenta.id if cuenta else None,
+                    folio=folio,
+                    num_ref=num_ref,
+                    telefono_cliente=telefono,
+                    importe=total,
+                    estado=ESTADO_PENDIENTE,
+                    creado_en=ahora,
+                    expira_en=expira,
                 )
-            )
+                db.add(pedido)
+                db.flush()
 
-        registrar_evento_pedido(
-            db,
-            pedido=pedido,
-            estado_anterior=None,
-            estado_nuevo=ESTADO_PENDIENTE,
-            detalle="Pedido creado",
-        )
-        db.commit()
-        db.refresh(pedido)
+                for item in lineas:
+                    db.add(
+                        PedidoItem(
+                            pedido_id=pedido.id,
+                            producto_id=item["producto_id"],
+                            cantidad=item["cantidad"],
+                            precio_unitario=item["precio_unitario"],
+                        )
+                    )
+
+                registrar_evento_pedido(
+                    db,
+                    pedido=pedido,
+                    estado_anterior=None,
+                    estado_nuevo=ESTADO_PENDIENTE,
+                    detalle="Pedido creado",
+                )
+                db.commit()
+                db.refresh(pedido)
+                break
+            except IntegrityError:
+                db.rollback()
+                pedido = None
+                if intento == 2:
+                    return None, None, "No se pudo asignar un folio único; intenta de nuevo"
 
         respuesta_pey = pedir_cobro_codi(pedido, bank_account_id)
         qr_url = sacar_url_del_qr(respuesta_pey) if isinstance(respuesta_pey, dict) else None
@@ -412,6 +444,10 @@ def crear_orden_y_cobrar(negocio_id: int, telefono: str, lineas: list[dict], tot
             db.refresh(pedido)
             return pedido, None, "No se pudo generar el cobro en Pey"
 
+        pedido.qr_url = qr_url
+        pedido.pey_respuesta_json = _serializar_respuesta_pey(respuesta_pey)
+        db.commit()
+        db.refresh(pedido)
         return _serializar_pedido(db, pedido, qr_url=qr_url), respuesta_pey, "ok"
 
 
@@ -617,7 +653,7 @@ def _serializar_pedido(db, pedido: Pedido, qr_url: str | None = None) -> dict:
         "estado": pedido.estado,
         "total": float(pedido.importe),
         "productos": productos_texto,
-        "qr_url": qr_url,
+        "qr_url": qr_url if qr_url is not None else pedido.qr_url,
         "creado": pedido.creado_en.strftime("%H:%M:%S") if pedido.creado_en else None,
         "pagado": pedido.pagado_en.strftime("%H:%M:%S") if pedido.pagado_en else None,
         "segundos_restantes": restantes,
