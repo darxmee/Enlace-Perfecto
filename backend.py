@@ -18,6 +18,7 @@ from werkzeug.security import check_password_hash
 #CONEXIÓN A BASE DE DATOS
 load_dotenv()
 
+import carrito_service
 import pey_client
 import whatsapp_client
 from auth import AUTH_TOKEN_SECRET, crear_token, requiere_auth
@@ -32,7 +33,6 @@ from utilidades import sacar_url_del_qr
 from utilidades import serializar_respuesta_pey as _serializar_respuesta_pey
 from utilidades import texto_resumen
 from models import (
-    CarritoPendiente,
     CuentaCobro,
     Membresia,
     Negocio,
@@ -211,157 +211,44 @@ def armar_lineas_desde_bd(db, negocio_id: int, items: list[dict]):
 
 
 def _hash_token_carrito(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+    return carrito_service.hash_token_carrito(token)
 
 
 def _guardar_carrito_pendiente(
     negocio_id: int, telefono: str, lineas: list[dict], total: Decimal
 ) -> str:
     """Persiste el carrito y devuelve el token (en claro) para los botones."""
-    token = secrets.token_urlsafe(24)
-    lineas_json = json.dumps(
-        [
-            {
-                "producto_id": l["producto_id"],
-                "sku": l.get("sku"),
-                "nombre": l.get("nombre"),
-                "cantidad": l["cantidad"],
-                "precio_unitario": str(l["precio_unitario"]),
-                "subtotal": str(l.get("subtotal", Decimal("0"))),
-            }
-            for l in lineas
-        ],
-        ensure_ascii=False,
+    return carrito_service.guardar_carrito_pendiente(
+        SessionLocal,
+        negocio_id,
+        telefono,
+        lineas,
+        total,
+        ttl_seconds=CART_TTL_SECONDS,
     )
-    ahora = datetime.now(timezone.utc)
-    expira_en = ahora + timedelta(seconds=CART_TTL_SECONDS)
-    token_hash = _hash_token_carrito(token)
-
-    with SessionLocal() as db:
-        existente = db.scalar(
-            select(CarritoPendiente).where(
-                CarritoPendiente.negocio_id == negocio_id,
-                CarritoPendiente.telefono_cliente == telefono,
-            ).with_for_update()
-        )
-        if existente is not None:
-            existente.lineas_json = lineas_json
-            existente.total = total
-            existente.token_hash = token_hash
-            existente.creado_en = ahora
-            existente.expira_en = expira_en
-        else:
-            db.add(CarritoPendiente(
-                negocio_id=negocio_id,
-                telefono_cliente=telefono,
-                lineas_json=lineas_json,
-                total=total,
-                token_hash=token_hash,
-                creado_en=ahora,
-                expira_en=expira_en,
-            ))
-        db.commit()
-    return token
 
 
 def _leer_lineas_carrito(lineas_json: str) -> list[dict] | None:
-    try:
-        datos = json.loads(lineas_json)
-        return [
-            {
-                "producto_id": int(l["producto_id"]),
-                "sku": l.get("sku"),
-                "nombre": l.get("nombre"),
-                "cantidad": int(l["cantidad"]),
-                "precio_unitario": Decimal(str(l["precio_unitario"])),
-                "subtotal": Decimal(str(l["subtotal"])),
-            }
-            for l in datos
-        ]
-    except (TypeError, ValueError, KeyError, InvalidOperation):
-        return None
+    return carrito_service.leer_lineas_carrito(lineas_json)
 
 
 def _revalidar_lineas_carrito(db, negocio_id: int, lineas: list[dict]):
-    """Reexige productos activos del negocio y precios sin cambios.
-
-    Devuelve (lineas, total) o None si algo cambió desde que se mostró el
-    resumen al cliente: confirmar un precio distinto al mostrado sería
-    incorrecto.
-    """
-    nuevas = []
-    total = Decimal("0.00")
-    for linea in lineas:
-        producto = db.get(Producto, linea["producto_id"])
-        if (
-            producto is None
-            or producto.negocio_id != negocio_id
-            or not producto.activo
-            or Decimal(str(producto.precio)) != Decimal(str(linea["precio_unitario"]))
-            or not (1 <= int(linea["cantidad"]) <= MAX_CANTIDAD_POR_ITEM)
-        ):
-            return None
-        subtotal = (
-            Decimal(str(producto.precio)) * int(linea["cantidad"])
-        ).quantize(Decimal("0.01"))
-        nuevas.append({
-            "producto_id": producto.id,
-            "sku": producto.sku,
-            "nombre": producto.nombre,
-            "cantidad": int(linea["cantidad"]),
-            "precio_unitario": Decimal(str(producto.precio)),
-            "subtotal": subtotal,
-        })
-        total += subtotal
-    return nuevas, total.quantize(Decimal("0.01"))
+    return carrito_service.revalidar_lineas_carrito(
+        db, negocio_id, lineas, max_cantidad=MAX_CANTIDAD_POR_ITEM
+    )
 
 
 def _reclamar_carrito(negocio_id: int, telefono: str, token: str):
     """Consume el carrito si el token coincide. Devuelve (estado, lineas, total)."""
-    with SessionLocal() as db:
-        carrito = db.scalar(
-            select(CarritoPendiente).where(
-                CarritoPendiente.negocio_id == negocio_id,
-                CarritoPendiente.telefono_cliente == telefono,
-            ).with_for_update()
-        )
-        if carrito is None:
-            return "no_encontrado", None, None
-        if not token or not hmac.compare_digest(
-            _hash_token_carrito(token), carrito.token_hash
-        ):
-            return "token_invalido", None, None
-        if carrito.expira_en <= datetime.now(timezone.utc):
-            db.delete(carrito)
-            db.commit()
-            return "expirado", None, None
-        lineas = _leer_lineas_carrito(carrito.lineas_json)
-        total = carrito.total
-        db.delete(carrito)
-        db.commit()
-        if lineas is None:
-            return "no_encontrado", None, None
-        return "ok", lineas, Decimal(str(total))
+    return carrito_service.reclamar_carrito(
+        SessionLocal, negocio_id, telefono, token
+    )
 
 
 def _cancelar_carrito(negocio_id: int, telefono: str, token: str) -> str:
-    with SessionLocal() as db:
-        carrito = db.scalar(
-            select(CarritoPendiente).where(
-                CarritoPendiente.negocio_id == negocio_id,
-                CarritoPendiente.telefono_cliente == telefono,
-            ).with_for_update()
-        )
-        if carrito is None:
-            return "no_encontrado"
-        if not token or not hmac.compare_digest(
-            _hash_token_carrito(token), carrito.token_hash
-        ):
-            return "token_invalido"
-        expirado = carrito.expira_en <= datetime.now(timezone.utc)
-        db.delete(carrito)
-        db.commit()
-        return "expirado" if expirado else "ok"
+    return carrito_service.cancelar_carrito(
+        SessionLocal, negocio_id, telefono, token
+    )
 
 
 def registrar_evento_pedido(
