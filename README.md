@@ -1,43 +1,300 @@
-**CURSOR HACKATÓN MÉXICO 2026**
+# Enlace Perfecto
 
-**#Enlace-Perfecto** - De la conversación al cobro en un paso con un tablero en tiempo real.
+**De la conversación al cobro en un paso, con un tablero para tu negocio.**
 
+Proyecto del **Cursor Hackathon México 2026**.
 
-Los pequeños negocios empiezan por WhatsApp, con poco volumen de venta y con miedo. Reciben un pedido, esperan que el pago se refleje en su banca o confían en el comprobamte de pago y comienzan a elaborarlo; esto toma demasiado timepo y llega a perder el control si las ventas suben, queda menos timepo para contestar los mensajes y esperar el pago. Debido a esto, muchos de los pedidos no proceden al pago por el flujo lento de atención. Los emprendedores se ven orillados a exponerse al fraude, cofiando en comprobantes que son facilmente aletarados.
+Enlace Perfecto conecta el catálogo de **WhatsApp Business** con cobros **QR CoDi** procesados por **Pey**. El cliente pide y paga sin salir de WhatsApp; el negocio gestiona pedidos pagados desde un panel web y solo prepara productos después de que el pago se confirma.
 
-**##Propuesta**
-Una plataforma que enlace WhatsApp Bussines con el sistema de pagos CoDi para automatizar los cobros. Este sistema busca enlazar 2 grandes plataformas con un tablero que lleva un registro en tiempo real de los pedidos y los pagos correspondientes. Utilizando la función de catalogo de WhatsApp Bussines como base para proceder al pago, el cual se relizará con CoDi garantizando rapidez y seguridad, el sistema acompañará al cliente a traves de las plataformas ya mencionadas recolectando datos y reflejandolos de forma clara en el tablero del emprendedor que autoriza el inicio de elaboración solo tras validar el pago. Logrando asi, una comunicación clara con los clientes y garantizando seguridad, esto con varios controles que forman una barrera que protege tanto a los clientes como a los emprendedores. Reduciendo así el fraude y la descofianza de los clientes.
+> **Idea clave:** el cliente vive en WhatsApp. La web es para el negocio:
+> aprender cómo funciona, iniciar sesión y operar sus pedidos.
 
-## Arquitectura y flujo de información
+---
+
+## El problema
+
+Los pequeños negocios reciben pedidos por WhatsApp, pero confirmar un pago les toma tiempo: revisan su banca, confían en comprobantes que pueden alterarse o empiezan a preparar sin certeza. Eso frena la atención, genera pérdidas y desconfianza tanto para el negocio como para el cliente.
+
+## La propuesta
+
+Enlace Perfecto automatiza ese puente:
+
+1. El cliente arma su carrito en el **catálogo de WhatsApp Business** y lo envía.
+2. El sistema ignora el precio que venga en el mensaje y calcula el total con los **precios de la base de datos del negocio**.
+3. Le muestra un resumen con botones **Confirmar / Cancelar** dentro de WhatsApp.
+4. Al confirmar, crea la orden `PENDIENTE` y pide a **Pey** un QR CoDi.
+5. Envía el QR al cliente por WhatsApp.
+6. Cuando Pey confirma el webhook, el sistema valida **firma, monto exacto, estado y vigencia**, y marca la orden `PAGADO`.
+7. El negocio la prepara, la marca `LISTO` y después `ENTREGADO` desde el panel.
+
+Todo cambio de estado queda registrado con usuario, negocio, fecha y detalle.
 
 ```mermaid
 flowchart LR
-PRUEBA CAMBIARRRRRRRRRRRRRRRRR
-    A[Cliente: Catálogo WhatsApp Business] -->|1. Envía pedido y confirma| B[Backend / Webhook]
-    B -->|2. Solicita cobro CoDi| C[API de pey / CoDi]
-    C -->|3. Envía notificación de cobro| A
-    A -->|4. Autoriza pago en su banca| C
-    C -->|5. Webhook pago confirmado + monto| B
-    B -->|6. Guarda orden y estado| D[(Base de datos ligera)]
-    D -->|7. Actualiza en tiempo real| E[Tablero Web Emprendedor]
+    A[Cliente<br/>Catálogo WhatsApp Business] -->|1. Envía pedido| B[Backend / Webhooks]
+    B -->|2. Precios de BD + resumen Confirmar/Cancelar| A
+    A -->|3. Confirma| B
+    B -->|4. Solicita QR CoDi| C[Pey / CoDi]
+    C -->|5. QR y pago desde la banca| A
+    C -->|6. Webhook pago confirmado| B
+    B -->|7. Valida firma, monto, estado y vigencia| D[(PostgreSQL)]
+    D -->|8. Tablero del negocio| E[Panel web]
+    E -->|9. Marcar listo / entregar| B
+    B -->|10. Avisos por WhatsApp| A
 ```
-Flujo completo:
 
-El cliente arma su carrito en el catálogo y lo envía. A tu webhook llega un mensaje con type: "order" y una lista product_items con product_retailer_id, quantity, item_price y currency.
-Calcula el total con tus propios precios (no confíes en el precio del mensaje) y manda un resumen con botones interactivos "Confirmar / Cancelar".
-Al confirmar, creas la orden PENDIENTE y llamas a pey para generar el cobro CoDi.
-Envías el QR por WhatsApp como mensaje de imagen. Esto es posible porque el cliente te escribió primero y estás dentro de la ventana de 24 h, donde puedes mandar mensajes libres sin plantilla.
-Llega el webhook de pey, validas firma, monto y estado, y marcas la orden como PAGADO.
-Mandas por WhatsApp "Pago recibido, tu pedido está en preparación".
+---
 
-**##SEGURIDADe**
+## Funciones implementadas
 
-**#FUNCIONES ***
+### Para el cliente — dentro de WhatsApp
 
-**#LLENADO DE DATOS**
-como probarlo/instalarlo
+- Pedido entrante desde el catálogo (`type: "order"`).
+- Resumen con productos y total calculado desde la BD.
+- Botones interactivos **Confirmar** y **Cancelar** ligados a un carrito persistente.
+- Token por carrito guardado como hash, con TTL.
+- Al confirmar se revalidan productos activos, negocio y precios: si algo cambió, no se cobra el precio viejo.
+- QR de pago enviado por WhatsApp.
+- Avisos de pago confirmado y de pedido listo.
+
+### Cobro con Pey / CoDi
+
+- Generación de QR por pedido.
+- Persistencia de la URL del QR y de la respuesta de Pey para conciliación.
+- Webhook verificado con `standardwebhooks`.
+- Validación de monto exacto, estado `PENDIENTE` y vigencia.
+- Idempotencia por evento de webhook y por transacción.
+- Bloqueo de fila al pagar/expirar para evitar condiciones de carrera.
+- Si Pey no responde (timeout/conexión), el resultado se trata como **ambiguo**:
+  el pedido queda `PENDIENTE` en revisión en vez de cancelarse, porque el QR
+  pudo haberse creado del otro lado.
+- Transiciones de pedido: `PENDIENTE → PAGADO → LISTO → ENTREGADO`,
+  además de `EXPIRADA` y `CANCELADA`.
+
+### Panel del negocio
+
+Tutorial y panel web con paleta verde (`#679C76`, `#B5CFAE`, `#4A7A5A`), botones grandes:
+
+- `/tutorial`: explicación sencilla en 4 pasos para el negocio.
+- `/panel`: acceso y tablero operativo.
+
+El panel incluye:
+
+- Login con correo y contraseña.
+- **Primer inicio:** solo si aún no existe ningún usuario, el primer registro crea
+  usuario + negocio + membresía `OWNER` y entra directo. Después el registro público se cierra.
+- Selector de negocio según membresías activas.
+- KPIs por estado con conteo y monto: por cobrar, pagados, listos y entregados.
+- Filtros por estado.
+- Tarjetas con folio, productos, monto, hora, teléfono y tiempo restante de pago.
+- Acciones **Ya está listo** y **Marcar entregado**.
+- Refresco automático cada 10 segundos.
+
+### Seguridad y control multi-negocio
+
+- Aislamiento por tenant: cada usuario solo opera negocios donde tiene membresía activa.
+- La identidad para entregar/listar viene del token, nunca del cuerpo de la petición.
+- Firmas de webhook: HMAC-SHA256 para WhatsApp y `standardwebhooks` para Pey, con fallo cerrado si falta el secreto.
+- Precios calculados en servidor, nunca desde el mensaje del cliente.
+- Carrito con token hasheado, TTL y revalidación de precio/producto al confirmar.
+- Folio único por negocio y `num_ref` aleatorio de 12 dígitos.
+- FK compuesta que impide ligar un pedido a la cuenta de cobro de otro negocio.
+- No se guarda el payload completo de webhooks: solo su hash SHA-256.
+- Límite de 1 MB por petición, validación de teléfono/items/cantidades, paginación y rate limiting en BD para login y creación de órdenes.
+- Logs JSON sin payloads completos ni cuerpos de respuesta de terceros; las referencias de pago se enmascaran.
+- En producción se exige SSL de BD y se prohíbe el modo simulado y `DB_ECHO`.
+
+---
+
+## Arquitectura del repo
+
+```text
+backend.py                     # Composition root: app Flask, rutas y wrappers
+enlace_perfecto/
+├── configuracion.py           # Variables de entorno y guardas de producción
+├── database.py                # Engine y sesiones SQLAlchemy
+├── models.py                  # Esquema (usuarios, negocios, pedidos, pagos…)
+├── auth.py                    # Login, tokens Bearer y bootstrap del primer usuario
+├── rate_limit.py              # Rate limiting compartido en BD
+├── logging_config.py          # Logs JSON
+├── utilidades.py              # Helpers puros
+├── clients/
+│   ├── whatsapp.py            # Cliente HTTP de Meta/WhatsApp
+│   └── pey.py                 # Cliente HTTP de Pey + lectura del webhook
+└── services/
+    ├── carrito.py             # Carrito persistente y revalidación
+    ├── pedidos.py             # Pedidos, pagos, listos, entregas y expiraciones
+    ├── webhooks.py            # Reclamo idempotente de eventos
+    └── whatsapp.py            # Orquestación de mensajes entrantes
+frontend/                      # Tutorial y panel (HTML/CSS/JS sin dependencias)
+alembic/                       # Migraciones de la BD
+tests/                         # Suite unittest (BD efímera de pruebas)
+Dockerfile                     # Imagen Gunicorn no-root
+docker-compose.yml             # Stack local app + Postgres
+docker-compose.prod.yml        # Override producción (BD externa)
+Caddyfile                      # Proxy TLS opcional
+render.yaml                    # Blueprint gratuito de Render
+docs/deploy-gratuito.md        # Runbook Supabase + Render + UptimeRobot
+```
+
+El backend es un monolito modular: un solo proceso desplegable, con clientes externos y servicios de dominio separados.
+
+---
+
+## Cómo probarlo localmente
+
+### Opción A — Docker Compose (recomendada)
+
+Requisitos: Docker y Docker Compose.
+
+```bash
+docker compose up -d --build
+docker compose exec app alembic upgrade head   # por si quieres verificar explícitamente
+```
+
+Por defecto el contenedor ya aplica migraciones al arrancar en modo hackathon/local. Luego abre:
+
+- Tutorial: http://localhost:5050/tutorial
+- Panel: http://localhost:5050/panel
+
+En el panel presiona **Primer inicio** para crear la primera cuenta y el negocio.
+
+Para detener y borrar la BD local de prueba:
+
+```bash
+docker compose down -v
+```
+
+### Opción B — Python local
+
+Requisitos: Python 3.12 y PostgreSQL accesible.
+
+```bash
+cp .env.example .env
+# Ajusta las variables DB_* o DATABASE_URL en .env
+
+python3 -m venv .venv
+source .venv/bin/activate        # En Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+alembic upgrade head
+python backend.py
+```
+
+Luego abre:
+
+- Tutorial: http://127.0.0.1:5000/tutorial
+- Panel: http://127.0.0.1:5000/panel
+
+---
+
+## Variables de entorno
+
+Ver [`/.env.example`](.env.example) para la plantilla completa. Grupos principales:
+
+| Grupo | Variables |
+|---|---|
+| App | `FLASK_ENV`, `AUTH_TOKEN_SECRET`, `LOG_LEVEL`, límites de rate limiting |
+| Pey | `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `PEY_URL_COBRO` |
+| WhatsApp/Meta | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERSION_API` |
+| Base de datos | `DATABASE_URL` o `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSLMODE`, `DB_ECHO` |
+
+Notas:
+
+- Nunca subas un `.env` real al repo.
+- En producción (`FLASK_ENV=production`) la BD debe usar `sslmode=require`, `verify-ca` o `verify-full`.
+- `MODO_SIMULADO=true` está prohibido en producción.
+- `WHATSAPP_VERSION_API` debe revisarse antes de su expiración; hoy está marcada para enero de 2027.
+
+---
+
+## API principal
+
+| Método y ruta | Uso | Auth |
+|---|---|---|
+| `GET /` | Estado/health básico de la app | Público |
+| `GET /tutorial` · `GET /app` | Tutorial para el negocio | Público |
+| `GET /panel` | Panel administrativo del negocio | Público cargar; operar requiere token |
+| `POST /auth/register` | Bootstrap del primer usuario (solo si no hay usuarios) | Rate limited |
+| `POST /auth/login` | Login email/contraseña, devuelve token Bearer | Rate limited |
+| `GET /api/me` | Usuario actual y sus negocios/membresías activas | Bearer |
+| `POST /api/orders` | Crear orden y cobro para un negocio propio | Bearer + membresía |
+| `GET /api/pedidos?negocio_id=&limit=&offset=` | Listar pedidos del negocio | Bearer + membresía |
+| `POST /api/pedidos/<id>/listo` | `PAGADO → LISTO` y aviso por WhatsApp | Bearer + membresía |
+| `POST /api/pedidos/<id>/entregar` | `PAGADO/LISTO → ENTREGADO` | Bearer + membresía |
+| `GET/POST /webhooks/whatsapp` | Verificación y recepción de mensajes de Meta | Firma/HMAC |
+| `POST /webhooks/pey` | Confirmación de pago de Pey | Firma `standardwebhooks` |
+
+El token se envía como:
+
+```http
+Authorization: Bearer <token>
+```
+
+---
+
+## Pruebas
+
+La suite usa `unittest` y, para las pruebas de BD, una PostgreSQL desechable cuyo nombre debe contener `test` como protección:
+
+```bash
+TEST_DATABASE_URL='postgresql+psycopg://usuario:password@localhost:5432/enlace_test_security' \
+  python -m unittest discover -s tests -v
+```
+
+Sin `TEST_DATABASE_URL`, las pruebas que requieren BD se omiten y corren las puras/de frontend.
+
+El CI de GitHub (`.github/workflows/ci.yml`) ejecuta:
+
+- Suite completa con PostgreSQL efímero.
+- `pip-audit` sobre `requirements.txt`.
+- `bandit` sobre los módulos de la aplicación.
+- Migraciones desde cero: `upgrade head → downgrade base → upgrade head`.
+
+---
 
 ## Despliegue gratuito para hackathon
 
-Supabase (PostgreSQL) + Render (plan gratuito) + UptimeRobot cada 5 minutos:
-ver [`docs/deploy-gratuito.md`](docs/deploy-gratuito.md).
+Stack listo para demo sin costo de infraestructura:
+
+- **Supabase** para PostgreSQL administrado.
+- **Render** plan gratuito para el contenedor Flask/Gunicorn.
+- **UptimeRobot** cada 5 minutos para reducir el efecto de suspensión del servicio gratuito.
+
+Runbook paso a paso: [`docs/deploy-gratuito.md`](docs/deploy-gratuito.md).
+
+Con Docker Compose de producción:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Eso usa una BD externa por `DATABASE_URL`; el servicio `db` local queda bajo el profile `local-db`. Con `--profile proxy` puedes sumar Caddy como proxy TLS si tienes dominio.
+
+> Las migraciones automáticas al arrancar (`RUN_MIGRATIONS=true`) son una conveniencia para hackathon de una sola réplica. En producción real deben ejecutarse como paso de release controlado.
+
+---
+
+## Estado actual y limitaciones conocidas
+
+- Los contratos con Pey están implementados, pero los nombres exactos de campos de request/respuesta y del webhook deben validarse contra el ambiente real de Pey.
+- La URL del QR se acepta solo por HTTPS; falta una allowlist de dominios cuando se confirmen los hosts reales de Pey.
+- El alta de negocios posteriores, invitaciones de trabajadores, productos y cuentas de cobro Pey todavía requieren provisión por BD/scripts; el bootstrap público solo crea la primera cuenta.
+- No hay reset de contraseña, revocación individual de sesiones ni permisos diferenciados entre `OWNER` y `WORKER`.
+- Los avisos por WhatsApp son síncronos y sin outbox de reintentos; si Meta falla, el estado en BD manda y el aviso puede perderse.
+- Un pago ambiguo de Pey queda en revisión, pero aún falta bandeja de conciliación/alertas para operarlo a escala.
+- El panel se actualiza por polling cada 10 segundos, no por WebSockets.
+- Los planes gratuitos de hosting/BD pueden dormirse o pausarse; la ruta gratuita está pensada para demo de hackathon.
+
+---
+
+## Seguridad
+
+Los detalles de operación segura están repartidos en la implementación, pero en resumen:
+
+- Nunca confíes en precios, montos ni estados que vengan del cliente.
+- Valida siempre firma, monto exacto, referencia y estado en webhooks.
+- No guardes payloads completos de pagos.
+- No expongas `service_role` de Supabase ni secretos en el frontend.
+- Rota `AUTH_TOKEN_SECRET` invalida los tokens Bearer emitidos con el secreto anterior.
+- Revisa los logs JSON con referencias enmascaradas ante incidentes.
