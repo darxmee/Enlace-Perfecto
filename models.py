@@ -73,6 +73,9 @@ class Negocio(Base):
     pedidos: Mapped[list["Pedido"]] = relationship(
         "Pedido", back_populates="negocio"
     )
+    carritos_pendientes: Mapped[list["CarritoPendiente"]] = relationship(
+        "CarritoPendiente", back_populates="negocio", cascade="all, delete-orphan"
+    )
 
 
 # MEMBRESIAS para identificar WOWNER, WORKER
@@ -326,3 +329,32 @@ class PedidoEvento(Base):
     pedido: Mapped["Pedido"] = relationship("Pedido", back_populates="eventos")
     usuario: Mapped["Usuario | None"] = relationship("Usuario", back_populates="eventos_pedido")
     membresia: Mapped["Membresia | None"] = relationship("Membresia", back_populates="entregas_realizadas")
+
+
+# CARRITOS DE WHATSAPP EN ESPERA DE CONFIRMACIÓN (persisten entre reinicios/workers)
+class CarritoPendiente(Base):
+    __tablename__ = "carritos_pendientes"
+    __table_args__ = (
+        UniqueConstraint(
+            "negocio_id", "telefono_cliente", name="uq_carrito_negocio_telefono"
+        ),
+        Index("ix_carritos_pendientes_expira_en", "expira_en"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    negocio_id: Mapped[int] = mapped_column(
+        ForeignKey("negocios.id", ondelete="CASCADE"), nullable=False
+    )
+    telefono_cliente: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Líneas serializadas: producto_id, sku, nombre, cantidad y precio_unitario
+    # (como string, para preservar el Decimal). Se revalidan al confirmar.
+    lineas_json: Mapped[str] = mapped_column(Text, nullable=False)
+    total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    # SHA-256 del token incluido en los botones de WhatsApp; nunca el token.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    creado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expira_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    negocio: Mapped["Negocio"] = relationship("Negocio", back_populates="carritos_pendientes")
