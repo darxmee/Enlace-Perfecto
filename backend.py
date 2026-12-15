@@ -234,9 +234,9 @@ def enviar_botones(telefono: str, texto: str, botones: list[tuple[str, str]]):
     whatsapp_client.enviar_botones(telefono, texto, botones, **_config_whatsapp())
 
 
-def enviar_imagen(telefono: str, url_imagen: str, pie_de_foto: str):
-    whatsapp_client.enviar_imagen(
-        telefono, url_imagen, pie_de_foto, **_config_whatsapp()
+def enviar_imagen(telefono: str, png: bytes, pie_de_foto: str) -> bool:
+    return whatsapp_client.enviar_imagen(
+        telefono, png, pie_de_foto, **_config_whatsapp()
     )
 
 
@@ -668,6 +668,24 @@ def api_listar_pedidos():
         lista = [_serializar_pedido(db, p) for p in pedidos_bd]
 
     return jsonify(lista)
+
+
+@app.route("/api/pedidos/<int:pedido_id>/qr", methods=["GET"])
+@requiere_auth
+def api_qr_pedido(pedido_id: int):
+    with SessionLocal() as db:
+        pedido = db.get(Pedido, pedido_id)
+        if (
+            pedido is None
+            or pedido.negocio_id not in g.negocio_ids
+            or pedido.qr_imagen is None
+        ):
+            return jsonify(error="QR no encontrado"), 404
+        # Pey permite pagar un QR varias veces: no mostrarlo si ya no toca cobrar.
+        vencido = pedido.expira_en and pedido.expira_en <= datetime.now(timezone.utc)
+        if pedido.estado != ESTADO_PENDIENTE or vencido:
+            return jsonify(error="Este pedido ya no está pendiente de pago"), 409
+        return jsonify(imagen=pedido.qr_imagen), 200
 
 
 def _negocio_id_desde_body(datos: dict):

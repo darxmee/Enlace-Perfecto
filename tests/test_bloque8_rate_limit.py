@@ -30,6 +30,7 @@ class TestBloque8RateLimit(unittest.TestCase):
         cls._orig_auth_session = auth.SessionLocal
         cls._orig_secret = auth.AUTH_TOKEN_SECRET
         cls._orig_enviar = backend.enviar_texto
+        cls._orig_imagen = backend.enviar_imagen
         cls._orig_simulado = backend.MODO_SIMULADO
         cls._orig_login_limit = backend.LOGIN_RATE_LIMIT
         cls._orig_order_limit = backend.ORDER_RATE_LIMIT
@@ -42,6 +43,7 @@ class TestBloque8RateLimit(unittest.TestCase):
         auth.SessionLocal = cls._orig_auth_session
         auth.AUTH_TOKEN_SECRET = cls._orig_secret
         backend.enviar_texto = cls._orig_enviar
+        backend.enviar_imagen = cls._orig_imagen
         backend.MODO_SIMULADO = cls._orig_simulado
         backend.LOGIN_RATE_LIMIT = cls._orig_login_limit
         backend.ORDER_RATE_LIMIT = cls._orig_order_limit

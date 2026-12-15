@@ -5,6 +5,7 @@ const estado = {
   pedidos: [],
   filtro: "todos",
   timer: null,
+  qrPedidoId: null,
 };
 
 const els = {
@@ -42,6 +43,11 @@ const els = {
   listaListos: document.getElementById("listaListos"),
   listaPendientes: document.getElementById("listaPendientes"),
   listaEntregados: document.getElementById("listaEntregados"),
+  qrDialog: document.getElementById("qrDialog"),
+  qrTitulo: document.getElementById("qrTitulo"),
+  qrMonto: document.getElementById("qrMonto"),
+  qrImagen: document.getElementById("qrImagen"),
+  qrCerrar: document.getElementById("qrCerrar"),
 };
 
 const formatoMoneda = new Intl.NumberFormat("es-MX", {
@@ -102,6 +108,7 @@ function mostrarAuth(esRegistro) {
 }
 
 function mostrarLogin(mensaje) {
+  els.qrDialog.close();
   els.loginView.hidden = false;
   els.appView.hidden = true;
   mostrarAuth(false);
@@ -157,6 +164,29 @@ function accionPedido(pedido, ruta, etiqueta) {
   return boton;
 }
 
+function botonQr(pedido) {
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.className = "btn primary action";
+  boton.textContent = "Ver QR";
+  boton.addEventListener("click", async () => {
+    boton.disabled = true;
+    try {
+      const { imagen } = await api(`/api/pedidos/${pedido.id}/qr`);
+      estado.qrPedidoId = pedido.id;
+      els.qrTitulo.textContent = `Pedido ${pedido.folio}`;
+      els.qrMonto.textContent = formatoMoneda.format(pedido.total || 0);
+      els.qrImagen.src = `data:image/png;base64,${imagen}`;
+      els.qrDialog.showModal();
+    } catch (error) {
+      mostrarError(els.panelError, error.message);
+    } finally {
+      boton.disabled = false;
+    }
+  });
+  return boton;
+}
+
 function tarjetaPedido(pedido, accion) {
   const articulo = document.createElement("article");
   articulo.className = "pedido";
@@ -188,7 +218,8 @@ function tarjetaPedido(pedido, accion) {
   const meta = document.createElement("p");
   meta.className = "pedido-meta";
   const resto = document.createElement("span");
-  resto.textContent = `${pedido.creado || ""} · Tel. ${pedido.telefono || ""}`;
+  const hora = pedido.creado ? new Date(pedido.creado).toLocaleTimeString("es-MX") : "";
+  resto.textContent = `${hora} · Tel. ${pedido.telefono || ""}`;
   if (pedido.estado === "PENDIENTE" && pedido.segundos_restantes != null) {
     const minutos = Math.ceil(pedido.segundos_restantes / 60);
     resto.textContent += ` · vence en ${minutos} min`;
@@ -196,6 +227,9 @@ function tarjetaPedido(pedido, accion) {
   meta.append(resto);
   articulo.appendChild(meta);
 
+  if (pedido.estado === "PENDIENTE" && pedido.tiene_qr) {
+    articulo.appendChild(botonQr(pedido));
+  }
   if (accion) articulo.appendChild(accionPedido(pedido, accion.ruta, accion.etiqueta));
   return articulo;
 }
@@ -218,6 +252,10 @@ function renderizar(pedidos) {
   const pagados = porEstado("PAGADO");
   const listos = porEstado("LISTO");
   const entregados = porEstado("ENTREGADO");
+
+  if (els.qrDialog.open && !pendientes.some((p) => p.id === estado.qrPedidoId)) {
+    els.qrDialog.close();
+  }
 
   els.countPendiente.textContent = String(pendientes.length);
   els.amountPendiente.textContent = suma(pendientes);
@@ -378,6 +416,8 @@ els.refreshBtn.addEventListener("click", async () => {
     mostrarError(els.panelError, error.message);
   }
 });
+
+els.qrCerrar.addEventListener("click", () => els.qrDialog.close());
 
 els.logoutBtn.addEventListener("click", () => cerrarSesion(""));
 

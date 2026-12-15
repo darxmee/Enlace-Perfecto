@@ -6,6 +6,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest import mock
 
+import requests
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
@@ -60,6 +61,67 @@ class TestContratoPey(unittest.TestCase):
 
     def test_monto_cero_no_se_pierde(self):
         self.assertEqual(leer_datos_del_pago({"amount": 0}, {})[1], 0)
+
+
+class TestEnvioQr(unittest.TestCase):
+    PEDIDO = {
+        "folio": "EP-1", "total": 50.0, "telefono": TELEFONO, "qr_imagen": PNG,
+    }
+
+    def setUp(self):
+        for nombre, valor in (
+            ("WHATSAPP_TOKEN", "token"), ("WHATSAPP_PHONE_NUMBER_ID", "555"),
+        ):
+            parche = mock.patch.object(backend, nombre, valor)
+            parche.start()
+            self.addCleanup(parche.stop)
+
+    def _avisar(self, pedido, respuestas):
+        with mock.patch("requests.post", side_effect=respuestas) as post:
+            backend.avisar_cobro_al_cliente(pedido)
+        return post.call_args_list
+
+    @staticmethod
+    def _respuesta(status, datos=None):
+        return SimpleNamespace(status_code=status, json=lambda: datos or {})
+
+    def test_enviar_imagen_sube_y_usa_id(self):
+        subida, envio = self._avisar(
+            self.PEDIDO, [self._respuesta(200, {"id": "media-1"}), self._respuesta(200)]
+        )
+        self.assertTrue(subida.args[0].endswith("/555/media"))
+        self.assertEqual(
+            subida.kwargs["data"], {"messaging_product": "whatsapp", "type": "image/png"}
+        )
+        self.assertEqual(subida.kwargs["files"]["file"][1], base64.b64decode(PNG))
+        imagen = envio.kwargs["json"]["image"]
+        self.assertEqual(imagen["id"], "media-1")
+        self.assertNotIn("link", imagen)
+
+    def test_fallo_al_subir_avisa_por_texto(self):
+        ok = self._respuesta(200)
+        casos = {
+            "rechazo": (self.PEDIDO, [self._respuesta(400), ok]),
+            "conexion": (self.PEDIDO, [requests.ConnectionError(), ok]),
+            "sin id": (self.PEDIDO, [ok, ok]),
+            "falla el envio": (
+                self.PEDIDO,
+                [self._respuesta(200, {"id": "m"}), self._respuesta(400), ok],
+            ),
+            "sin imagen": ({**self.PEDIDO, "qr_imagen": None}, [ok]),
+        }
+        for nombre, (pedido, respuestas) in casos.items():
+            with self.subTest(nombre):
+                llamadas = self._avisar(pedido, respuestas)
+                textos = [
+                    c.kwargs["json"]["text"]["body"] for c in llamadas
+                    if c.kwargs.get("json", {}).get("type") == "text"
+                ]
+                self.assertEqual(len(textos), 1)
+                self.assertIn(
+                    "No pudimos enviarte la imagen del QR. Pide al negocio que te la muestre.",
+                    textos[0],
+                )
 
 
 @unittest.skipUnless(

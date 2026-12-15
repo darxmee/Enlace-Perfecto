@@ -8,7 +8,7 @@
       content="Panel del negocio de Enlace Perfecto: pedidos pagados, listos y entregados."
     />
     <title>Panel del negocio · Enlace Perfecto</title>
-    <link rel="stylesheet" href="/tutorial-assets/panel.css?v=3" />
+    <link rel="stylesheet" href="/tutorial-assets/panel.css?v=4" />
   </head>
   <body>
     <div class="bg-orbs" aria-hidden="true">
@@ -196,10 +196,18 @@
       </section>
     </main>
 
+    <dialog id="qrDialog" class="card qr-dialog" aria-labelledby="qrTitulo">
+      <h2 id="qrTitulo"></h2>
+      <p id="qrMonto" class="pedido-amount"></p>
+      <img id="qrImagen" alt="Código QR CoDi para pagar este pedido" />
+      <p>Escanéalo desde tu app bancaria.</p>
+      <button id="qrCerrar" class="btn secondary action" type="button">Cerrar</button>
+    </dialog>
+
     <footer>
       <p>Tu cliente pide y paga en WhatsApp · Tú gestionas aquí</p>
     </footer>
 
-    <script src="/tutorial-assets/panel.js?v=3"></script>
+    <script src="/tutorial-assets/panel.js?v=4"></script>
   </body>
 </html>

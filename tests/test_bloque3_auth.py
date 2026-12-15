@@ -123,6 +123,50 @@ class TestBloque3Auth(unittest.TestCase):
         token = respuesta.get_json()["token"]
         return {"Authorization": f"Bearer {token}"}
 
+    # --- QR del pedido -----------------------------------------------------
+    def test_qr_permisos_y_estado(self):
+        dueno = self._usuario("qr@example.com")
+        negocio = self._negocio_con_membresia(dueno)
+        ajeno = self._negocio_con_membresia(None)
+        ids = {
+            "ok": self._pedido(negocio, folio="QR1", estado="PENDIENTE"),
+            "pagado": self._pedido(negocio, folio="QR2"),
+            "vencido": self._pedido(negocio, folio="QR3", estado="PENDIENTE"),
+            "sin_imagen": self._pedido(negocio, folio="QR4", estado="PENDIENTE"),
+            "ajeno": self._pedido(ajeno, folio="QR5", estado="PENDIENTE"),
+        }
+        with self.Session() as db:
+            for nombre, pedido_id in ids.items():
+                if nombre != "sin_imagen":
+                    db.get(Pedido, pedido_id).qr_imagen = "UE5H"
+            db.get(Pedido, ids["vencido"]).expira_en = _ahora() - timedelta(seconds=1)
+            db.commit()
+        cliente = backend.app.test_client()
+        cabecera = self._cabecera("qr@example.com")
+        esperados = {
+            "ok": 200, "pagado": 409, "vencido": 409, "sin_imagen": 404, "ajeno": 404,
+        }
+        for nombre, codigo in esperados.items():
+            with self.subTest(nombre):
+                respuesta = cliente.get(f"/api/pedidos/{ids[nombre]}/qr", headers=cabecera)
+                self.assertEqual(respuesta.status_code, codigo)
+        self.assertEqual(
+            cliente.get("/api/pedidos/999999/qr", headers=cabecera).status_code, 404
+        )
+        self.assertEqual(cliente.get(f"/api/pedidos/{ids['ok']}/qr").status_code, 401)
+        respuesta = cliente.get(f"/api/pedidos/{ids['ok']}/qr", headers=cabecera)
+        self.assertEqual(respuesta.get_json(), {"imagen": "UE5H"})
+
+    def test_fechas_con_zona(self):
+        dueno = self._usuario("hora@example.com")
+        negocio = self._negocio_con_membresia(dueno)
+        self._pedido(negocio, folio="HORA")
+        pedido = backend.app.test_client().get(
+            "/api/pedidos", headers=self._cabecera("hora@example.com")
+        ).get_json()[0]
+        self.assertIsNotNone(datetime.fromisoformat(pedido["creado"]).tzinfo)
+        self.assertIsNone(pedido["pagado"])
+
     # --- login ------------------------------------------------------------
     def test_login_ok_y_credenciales_invalidas(self):
         self._usuario("Dueno@Example.com")

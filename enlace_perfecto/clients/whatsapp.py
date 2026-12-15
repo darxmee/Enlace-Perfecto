@@ -13,7 +13,8 @@ logger = logging.getLogger(__name__)
 
 def enviar_a_whatsapp(
     cuerpo: dict, *, token: str, phone_number_id: str, api_version: str
-):
+) -> bool:
+    """Devuelve True solo si Meta aceptó el mensaje."""
     cuerpo = {**cuerpo, "messaging_product": "whatsapp"}
 
     if not token or not phone_number_id:
@@ -22,7 +23,7 @@ def enviar_a_whatsapp(
             bool(token),
             bool(phone_number_id),
         )
-        return
+        return False
 
     url = f"https://graph.facebook.com/{api_version}/{phone_number_id}/messages"
     cabeceras = {"Authorization": f"Bearer {token}"}
@@ -31,8 +32,34 @@ def enviar_a_whatsapp(
         if respuesta.status_code >= 400:
             # No registrar respuesta.text: puede traer datos del mensaje/teléfono.
             logger.error("whatsapp_error status=%s", respuesta.status_code)
+            return False
+        return True
     except requests.RequestException as error:
         logger.error("whatsapp_error_conexion error_tipo=%s", type(error).__name__)
+        return False
+
+
+def subir_imagen(
+    png: bytes, *, token: str, phone_number_id: str, api_version: str
+) -> str | None:
+    """Sube un PNG a Meta y devuelve su identificador, o None si falla."""
+    if not token or not phone_number_id:
+        return None
+    try:
+        respuesta = requests.post(
+            f"https://graph.facebook.com/{api_version}/{phone_number_id}/media",
+            headers={"Authorization": f"Bearer {token}"},
+            data={"messaging_product": "whatsapp", "type": "image/png"},
+            files={"file": ("qr.png", png, "image/png")},
+            timeout=10,
+        )
+        if respuesta.status_code >= 400:
+            logger.error("whatsapp_media_error status=%s", respuesta.status_code)
+            return None
+        return respuesta.json().get("id")
+    except (requests.RequestException, ValueError) as error:
+        logger.error("whatsapp_media_error error_tipo=%s", type(error).__name__)
+        return None
 
 
 def enviar_texto(telefono: str, texto: str, **config):
@@ -66,12 +93,15 @@ def enviar_botones(telefono: str, texto: str, botones: list[tuple[str, str]], **
     )
 
 
-def enviar_imagen(telefono: str, url_imagen: str, pie_de_foto: str, **config):
-    enviar_a_whatsapp(
+def enviar_imagen(telefono: str, png: bytes, pie_de_foto: str, **config) -> bool:
+    media_id = subir_imagen(png, **config)
+    if not media_id:
+        return False
+    return enviar_a_whatsapp(
         {
             "to": telefono,
             "type": "image",
-            "image": {"link": url_imagen, "caption": pie_de_foto},
+            "image": {"id": media_id, "caption": pie_de_foto},
         },
         **config,
     )

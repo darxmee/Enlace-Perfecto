@@ -5,6 +5,7 @@ de forma explícita; `backend.py` conserva wrappers con las firmas
 históricas para no romper a los consumidores actuales.
 """
 
+import base64
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -225,8 +226,8 @@ def serializar_pedido(db, pedido: Pedido) -> dict:
         "total": float(pedido.importe),
         "productos": productos_texto,
         "tiene_qr": pedido.qr_imagen is not None,
-        "creado": pedido.creado_en.strftime("%H:%M:%S") if pedido.creado_en else None,
-        "pagado": pedido.pagado_en.strftime("%H:%M:%S") if pedido.pagado_en else None,
+        "creado": pedido.creado_en.isoformat() if pedido.creado_en else None,
+        "pagado": pedido.pagado_en.isoformat() if pedido.pagado_en else None,
         "segundos_restantes": restantes,
     }
 
@@ -244,10 +245,15 @@ def avisar_cobro_al_cliente(
         f"Total: ${pedido_dict['total']:.2f} MXN.\n"
         f"Tienes {minutos} minutos para pagar con CoDi desde tu app bancaria."
     )
-    if pedido_dict.get("qr_imagen"):
-        enviar_imagen_fn(pedido_dict["telefono"], pedido_dict["qr_imagen"], mensaje)
-    else:
-        enviar_texto_fn(pedido_dict["telefono"], mensaje + "\nRevisa la notificación CoDi en tu banca móvil.")
+    imagen = pedido_dict.get("qr_imagen")
+    if imagen and enviar_imagen_fn(
+        pedido_dict["telefono"], base64.b64decode(imagen), mensaje
+    ):
+        return
+    enviar_texto_fn(
+        pedido_dict["telefono"],
+        mensaje + "\nNo pudimos enviarte la imagen del QR. Pide al negocio que te la muestre.",
+    )
 
 
 def marcar_como_entregado(

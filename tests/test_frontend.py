@@ -65,6 +65,7 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertIn("/tutorial-assets/panel.js", contenido)
         self.assertIn('data-filtro="PAGADO"', contenido)
         self.assertIn('id="amountPagado"', contenido)
+        self.assertIn('id="qrDialog"', contenido)
         self.assertIn("Pago confirmado por Pey", contenido)
 
         with self.client.get("/tutorial-assets/panel.css") as css:
@@ -79,6 +80,7 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertIn("/api/me", contenido_js)
         self.assertIn("/api/pedidos", contenido_js)
         self.assertIn("amountPagado", contenido_js)
+        self.assertIn("/qr`", contenido_js)
         self.assertIn("estado.filtro", contenido_js)
 
 
