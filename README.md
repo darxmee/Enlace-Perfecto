@@ -208,6 +208,8 @@ docker compose exec app python demo.py pago --monto 1  # pago que no cuadra: que
 
 Con Python local usa los mismos comandos sin `docker compose exec app`, con `MODO_SIMULADO=true` y un `PEY_WEBHOOK_SECRET` válido (`whsec_` seguido de base64) en `.env`. El aviso simulado se firma y pasa por el mismo webhook que los de Pey. `demo.py` no corre en producción.
 
+El pedido simulado trae un QR de ejemplo marcado **no cobra**. Para mostrar el cobro, abre **Ver QR** en el panel y corre `demo.py pago`: en unos segundos aparece **Pago recibido**.
+
 ### Cobros reales con Pey
 
 Pey no tiene entorno de pruebas: se prueba en producción con montos mínimos.
@@ -215,7 +217,7 @@ Pey no tiene entorno de pruebas: se prueba en producción con montos mínimos.
 1. Crea tu perfil y una cuenta de cobro CoDi en [portal.pey.mx](https://portal.pey.mx). El registro de la CLABE puede tardar hasta 5 días hábiles.
 2. Crea una API key ligada a esa cuenta y ponla en `PEY_API_KEY`.
 3. Configura en esa API key el webhook `https://TU-DOMINIO/webhooks/pey` y guarda su secreto en `PEY_WEBHOOK_SECRET`. Cada API key admite una sola URL.
-4. Guarda el ID de la cuenta de cobro en **Configuración → Conexiones**.
+4. Guarda el ID de la cuenta de cobro en **Ajustes → Conexiones**.
 
 ---
 
