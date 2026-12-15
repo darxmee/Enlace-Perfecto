@@ -446,6 +446,20 @@ select:focus {
   background: #ffffff;
 }
 
+.pedido.en-revision {
+  border-left-color: var(--danger);
+}
+
+.pedido.en-revision .folio {
+  margin: 0;
+}
+
+.section-hint {
+  margin: -8px 0 16px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 .pedido-head {
   display: flex;
   align-items: center;

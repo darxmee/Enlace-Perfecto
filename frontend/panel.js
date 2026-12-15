@@ -43,6 +43,8 @@ const els = {
   listaListos: document.getElementById("listaListos"),
   listaPendientes: document.getElementById("listaPendientes"),
   listaEntregados: document.getElementById("listaEntregados"),
+  revisionSection: document.getElementById("revisionSection"),
+  listaRevision: document.getElementById("listaRevision"),
   qrDialog: document.getElementById("qrDialog"),
   qrTitulo: document.getElementById("qrTitulo"),
   qrMonto: document.getElementById("qrMonto"),
@@ -286,12 +288,36 @@ function renderizar(pedidos) {
   els.updatedAt.textContent = `Tablero actualizado a las ${hora}. Se refresca cada 10 segundos.`;
 }
 
+function tarjetaRevision(pago) {
+  const articulo = document.createElement("article");
+  articulo.className = "pedido en-revision";
+  const recibido =
+    pago.monto_recibido == null ? "monto ilegible" : formatoMoneda.format(pago.monto_recibido);
+  [
+    ["folio", pago.folio],
+    ["pedido-amount", `Recibido: ${recibido}`],
+    ["pedido-productos", `Esperado: ${formatoMoneda.format(pago.monto_esperado)}`],
+    ["pedido-meta", `${pago.motivo} · ${new Date(pago.recibido).toLocaleString("es-MX")}`],
+  ].forEach(([clase, texto]) => {
+    const parrafo = document.createElement("p");
+    parrafo.className = clase;
+    parrafo.textContent = texto;
+    articulo.appendChild(parrafo);
+  });
+  return articulo;
+}
+
 async function cargarPedidos() {
-  if (!estado.negocioId) return;
-  const pedidos = await api(
-    `/api/pedidos?negocio_id=${encodeURIComponent(estado.negocioId)}&limit=100`
-  );
+  const negocioId = estado.negocioId;
+  if (!negocioId) return;
+  const [pedidos, pagos] = await Promise.all([
+    api(`/api/pedidos?negocio_id=${encodeURIComponent(negocioId)}&limit=100`),
+    api(`/api/negocios/${negocioId}/pagos-en-revision`),
+  ]);
+  if (negocioId !== estado.negocioId) return;
   renderizar(Array.isArray(pedidos) ? pedidos : []);
+  els.revisionSection.hidden = !pagos.length;
+  els.listaRevision.replaceChildren(...pagos.map(tarjetaRevision));
 }
 
 async function cargarMe() {

@@ -7,18 +7,21 @@ históricas para no romper a los consumidores actuales.
 
 import base64
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from ..logging_config import enmascarar_ref
 from ..utilidades import imagen_del_qr, serializar_respuesta_pey
 from ..models import (
     CuentaCobro,
     Membresia,
     Negocio,
+    PagoEnRevision,
     Pedido,
     PedidoEvento,
     PedidoItem,
@@ -26,6 +29,8 @@ from ..models import (
     Transaccion,
     WebhookEvento,
 )
+
+logger = logging.getLogger(__name__)
 
 ESTADO_PENDIENTE = "PENDIENTE"
 ESTADO_PAGADO = "PAGADO"
@@ -356,6 +361,71 @@ def marcar_como_listo(
     return True, "ok", pedido_dict
 
 
+def _leer_monto(monto_raw) -> Decimal | None:
+    try:
+        monto = Decimal(str(monto_raw)).quantize(Decimal("0.01"))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    # El límite es la capacidad de la columna pagos_en_revision.monto.
+    return monto if monto.is_finite() and abs(monto) < 10**10 else None
+
+
+def _mismo_aviso(evento_id: str | None, transaction_id: str | None):
+    """Condición SQL: el registro en revisión corresponde a este mismo aviso."""
+    return or_(
+        and_(PagoEnRevision.evento_id.is_not(None), PagoEnRevision.evento_id == evento_id),
+        and_(
+            PagoEnRevision.transaction_id.is_not(None),
+            PagoEnRevision.transaction_id == transaction_id,
+        ),
+    )
+
+
+def _guardar_en_revision(
+    db, *, pedido: Pedido | None, num_ref, monto, transaction_id, evento_id, motivo
+) -> bool:
+    """Conserva un pago que no cuadra. False si ese aviso ya estaba guardado."""
+    if db.scalar(select(PagoEnRevision.id).where(_mismo_aviso(evento_id, transaction_id))):
+        return False
+    try:
+        with db.begin_nested():
+            db.add(
+                PagoEnRevision(
+                    negocio_id=pedido.negocio_id if pedido else None,
+                    pedido_id=pedido.id if pedido else None,
+                    num_ref=num_ref,
+                    monto=monto,
+                    transaction_id=transaction_id,
+                    evento_id=evento_id,
+                    motivo=motivo,
+                )
+            )
+    except IntegrityError:
+        return False
+    return True
+
+
+def listar_pagos_en_revision(db, negocio_id: int) -> list[dict]:
+    filas = db.execute(
+        select(PagoEnRevision, Pedido)
+        .join(Pedido, Pedido.id == PagoEnRevision.pedido_id)
+        .where(PagoEnRevision.negocio_id == negocio_id)
+        .order_by(PagoEnRevision.id.desc())
+        .limit(100)
+    ).all()
+    return [
+        {
+            "id": pago.id,
+            "folio": pedido.folio,
+            "monto_esperado": float(pedido.importe),
+            "monto_recibido": float(pago.monto) if pago.monto is not None else None,
+            "motivo": pago.motivo,
+            "recibido": pago.recibido_en.isoformat(),
+        }
+        for pago, pedido in filas
+    ]
+
+
 def marcar_como_pagado(
     session_factory,
     num_ref: str,
@@ -367,22 +437,78 @@ def marcar_como_pagado(
     *,
     enviar_texto_fn,
 ):
-    try:
-        monto_pagado = Decimal(str(monto_raw)).quantize(Decimal("0.01"))
-    except (InvalidOperation, TypeError, ValueError):
-        return False, "el monto del aviso no es válido"
+    """Aplica un pago con firma ya validada; si no cuadra, lo deja en revisión."""
+    monto_pagado = _leer_monto(monto_raw)
 
     with session_factory() as db:
-        if evento_webhook_id:
-            ya_existe = db.scalar(
-                select(WebhookEvento.id).where(
-                    WebhookEvento.proveedor == "pey",
-                    WebhookEvento.evento_id == evento_webhook_id,
-                )
+        # Bloquear el pedido antes de buscar duplicados: dos avisos
+        # simultáneos del mismo pago se procesan uno después del otro.
+        pedido = None
+        if codi_qr_id:
+            pedido = db.scalar(
+                select(Pedido).where(Pedido.codi_qr_id == codi_qr_id).with_for_update()
             )
-            if ya_existe is not None:
-                return False, "evento de webhook repetido (ignorado)"
+        if pedido is None:
+            pedido = db.scalar(
+                select(Pedido).where(Pedido.num_ref == num_ref).with_for_update()
+            )
 
+        if evento_webhook_id and db.scalar(
+            select(WebhookEvento.id).where(
+                WebhookEvento.proveedor == "pey",
+                WebhookEvento.evento_id == evento_webhook_id,
+            )
+        ):
+            return False, "evento de webhook repetido (ignorado)"
+        if transaction_id and db.scalar(
+            select(Transaccion.id).where(Transaccion.transaction_id == transaction_id)
+        ):
+            return False, "transacción ya registrada previamente"
+
+        ahora = datetime.now(timezone.utc)
+        motivo = None
+        if pedido is None:
+            motivo = "no existe un pedido con esa referencia"
+        elif codi_qr_id and pedido.codi_qr_id and pedido.codi_qr_id != codi_qr_id:
+            motivo = "el QR pagado no corresponde al pedido"
+        elif pedido.estado != ESTADO_PENDIENTE:
+            motivo = f"el pedido ya estaba {pedido.estado}"
+        elif pedido.expira_en and ahora > pedido.expira_en:
+            motivo = "el pago llegó después de la vigencia"
+            registrar_evento_pedido(
+                db,
+                pedido=pedido,
+                estado_anterior=pedido.estado,
+                estado_nuevo=ESTADO_EXPIRADA,
+                detalle="Pago recibido fuera de vigencia",
+            )
+            pedido.estado = ESTADO_EXPIRADA
+        elif monto_pagado is None:
+            motivo = "el monto del aviso no es válido"
+        elif monto_pagado != pedido.importe:
+            motivo = f"monto distinto (pagó {monto_pagado}, pedido {pedido.importe})"
+
+        if motivo is not None:
+            es_nuevo = _guardar_en_revision(
+                db,
+                pedido=pedido,
+                num_ref=num_ref,
+                monto=monto_pagado,
+                transaction_id=transaction_id,
+                evento_id=evento_webhook_id,
+                motivo=motivo,
+            )
+            db.commit()
+            if es_nuevo and pedido is None:
+                logger.error("pago_sin_pedido ref=%s", enmascarar_ref(num_ref))
+            elif es_nuevo:
+                enviar_texto_fn(
+                    pedido.telefono_cliente,
+                    "Recibimos tu pago y el negocio lo está revisando.",
+                )
+            return False, motivo
+
+        if evento_webhook_id:
             db.add(
                 WebhookEvento(
                     proveedor="pey",
@@ -396,62 +522,11 @@ def marcar_como_pagado(
                     ),
                 )
             )
-            try:
-                db.flush()
-            except IntegrityError:
-                db.rollback()
-                return False, "evento repetido por concurrencia"
-
-        pedido = None
-        if codi_qr_id:
-            pedido = db.scalar(
-                select(Pedido).where(Pedido.codi_qr_id == codi_qr_id).with_for_update()
-            )
-        if pedido is None:
-            pedido = db.scalar(
-                select(Pedido).where(Pedido.num_ref == num_ref).with_for_update()
-            )
-        if pedido is None:
-            # No persistir el evento: si el pedido aparece después, el
-            # reintento del webhook debe poder procesarse.
-            db.rollback()
-            return False, "no existe un pedido con esa referencia"
-
-        if codi_qr_id and pedido.codi_qr_id and pedido.codi_qr_id != codi_qr_id:
-            db.rollback()
-            return False, "el QR pagado no corresponde al pedido"
-
-        if pedido.estado != ESTADO_PENDIENTE:
-            db.rollback()
-            return False, f"el pedido ya estaba {pedido.estado} (se ignora pago repetido)"
-
-        ahora = datetime.now(timezone.utc)
-        if pedido.expira_en and ahora > pedido.expira_en:
-            anterior = pedido.estado
-            pedido.estado = ESTADO_EXPIRADA
-            registrar_evento_pedido(
-                db,
-                pedido=pedido,
-                estado_anterior=anterior,
-                estado_nuevo=ESTADO_EXPIRADA,
-                detalle="Pago recibido fuera de vigencia",
-            )
-            db.commit()
-            return False, "el pago llegó después de la vigencia"
-
-        if monto_pagado != Decimal(str(pedido.importe)).quantize(Decimal("0.01")):
-            db.rollback()
-            return False, f"monto distinto (pagó {monto_pagado}, pedido {pedido.importe})"
 
         tx_id_final = transaction_id or f"ref-{num_ref}-{int(ahora.timestamp())}"
-        if db.scalar(select(Transaccion.id).where(Transaccion.transaction_id == tx_id_final)) is not None:
-            db.rollback()
-            return False, "transacción ya registrada previamente"
-
         anterior = pedido.estado
         pedido.estado = ESTADO_PAGADO
         pedido.pagado_en = ahora
-
         db.add(
             Transaccion(
                 pedido_id=pedido.id,
@@ -467,7 +542,15 @@ def marcar_como_pagado(
             estado_nuevo=ESTADO_PAGADO,
             detalle=f"Pago confirmado (tx={tx_id_final})",
         )
-        db.commit()
+        # Un intento anterior de este mismo aviso pudo quedar en revisión.
+        db.execute(
+            delete(PagoEnRevision).where(_mismo_aviso(evento_webhook_id, transaction_id))
+        )
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return False, "evento repetido por concurrencia"
 
         telefono = pedido.telefono_cliente
         folio = pedido.folio

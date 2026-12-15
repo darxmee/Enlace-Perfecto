@@ -670,6 +670,15 @@ def api_listar_pedidos():
     return jsonify(lista)
 
 
+@app.route("/api/negocios/<int:negocio_id>/pagos-en-revision", methods=["GET"])
+@requiere_auth
+def api_pagos_en_revision(negocio_id: int):
+    if negocio_id not in g.negocio_ids:
+        return jsonify(error="Sin acceso a este negocio"), 403
+    with SessionLocal() as db:
+        return jsonify(pedidos_service.listar_pagos_en_revision(db, negocio_id)), 200
+
+
 @app.route("/api/pedidos/<int:pedido_id>/qr", methods=["GET"])
 @requiere_auth
 def api_qr_pedido(pedido_id: int):
