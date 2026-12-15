@@ -1,15 +1,16 @@
 import os
 import unittest
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from werkzeug.security import generate_password_hash
 
 import backend
 from enlace_perfecto import auth
 from enlace_perfecto.database import Base
-from enlace_perfecto.models import Membresia, Negocio, Producto, Usuario
+from enlace_perfecto.models import Membresia, Negocio, Producto, RateLimitBucket, Usuario
 
 
 @unittest.skipUnless(
@@ -106,6 +107,36 @@ class TestBloque8RateLimit(unittest.TestCase):
         self.assertEqual(self._login().status_code, 429)
         # Otro email tiene otra clave: no está limitado todavía.
         self.assertEqual(self._login(email="otro@example.com").status_code, 401)
+
+    def test_purga_claves_vencidas_que_no_vuelven(self):
+        ahora = datetime.now(timezone.utc)
+        with self.Session() as db:
+            for clave, edad in (("vieja", timedelta(days=2)), ("reciente", timedelta(hours=1))):
+                db.add(RateLimitBucket(
+                    clave_hash=clave, ventana_inicio=ahora - edad, intentos=1
+                ))
+            db.commit()
+        self._login()
+        with self.Session() as db:
+            claves = db.scalars(select(RateLimitBucket.clave_hash)).all()
+        self.assertNotIn("vieja", claves)
+        self.assertIn("reciente", claves)
+        self.assertEqual(len(claves), 2)
+
+    def test_json_que_no_es_objeto_da_400(self):
+        self._semilla()
+        token = self._login(password="secreto123").get_json()["token"]
+        cabecera = {"Authorization": f"Bearer {token}"}
+        cliente = backend.app.test_client()
+        for ruta in ("/auth/login", "/auth/register", "/api/orders",
+                     "/api/pedidos/1/listo", "/api/pedidos/1/entregar"):
+            for cuerpo in ([1], "texto", 5):
+                with self.subTest(ruta=ruta, cuerpo=cuerpo):
+                    respuesta = cliente.post(ruta, json=cuerpo, headers=cabecera)
+                    self.assertEqual(respuesta.status_code, 400)
+        # El cuerpo sigue siendo opcional al avanzar un pedido.
+        respuesta = cliente.post("/api/pedidos/1/listo", headers=cabecera)
+        self.assertEqual(respuesta.get_json()["error"], "Pedido no encontrado")
 
     def test_rate_limit_desactivado_por_config(self):
         self._semilla()

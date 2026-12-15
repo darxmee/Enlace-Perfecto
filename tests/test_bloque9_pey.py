@@ -14,7 +14,7 @@ import backend
 from enlace_perfecto.clients.pey import leer_datos_del_pago
 from enlace_perfecto.database import Base
 from enlace_perfecto.models import CuentaCobro, Negocio, Pedido, Producto
-from enlace_perfecto.utilidades import imagen_del_qr
+from enlace_perfecto.utilidades import imagen_del_qr, parse_id
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"IEND").decode()
 TELEFONO = "5219990000000"
@@ -70,6 +70,14 @@ class TestContratoPey(unittest.TestCase):
 
     def test_monto_cero_no_se_pierde(self):
         self.assertEqual(leer_datos_del_pago({"amount": 0}, {})[1], 0)
+
+
+class TestParseId(unittest.TestCase):
+    def test_rechaza_digitos_que_int_no_convierte(self):
+        self.assertEqual(parse_id(" 12 "), 12)
+        for malo in ("²", "9" * 5000, "-1", "", None, True):
+            with self.subTest(malo=str(malo)[:5]):
+                self.assertIsNone(parse_id(malo))
 
 
 class TestEnvioQr(unittest.TestCase):

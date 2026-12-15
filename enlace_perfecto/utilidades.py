@@ -14,7 +14,10 @@ def parse_id(valor) -> int | None:
     if isinstance(valor, int):
         return valor
     if isinstance(valor, str) and valor.strip().isdigit():
-        return int(valor.strip())
+        try:
+            return int(valor.strip())
+        except ValueError:  # "²" o miles de dígitos
+            return None
     return None
 
 

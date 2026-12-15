@@ -26,6 +26,8 @@ def upgrade() -> None:
     op.add_column('webhook_eventos', sa.Column('error_detalle', sa.String(length=255), nullable=True))
     op.add_column('webhook_eventos', sa.Column('procesado_en', sa.DateTime(timezone=True), nullable=True))
     op.add_column('webhook_eventos', sa.Column('actualizado_en', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False))
+    # Lo ya recibido se procesó con la versión anterior: no debe repetirse si lo reenvían.
+    op.execute("UPDATE webhook_eventos SET estado = 'PROCESADO'")
     op.create_index('ix_webhook_eventos_estado_actualizado', 'webhook_eventos', ['proveedor', 'estado', 'actualizado_en'], unique=False)
     # ### end Alembic commands ###
 
