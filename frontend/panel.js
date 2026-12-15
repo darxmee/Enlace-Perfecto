@@ -1,160 +1,121 @@
+const VISTAS = ["inicio", "cobros", "productos", "ajustes"];
+const VISTAS_OWNER = ["productos", "ajustes"];
+const COBRADOS = ["PAGADO", "LISTO", "ENTREGADO"];
+const NO_COBRADOS = ["EXPIRADA", "CANCELADA"];
+const REFRESCO_MS = 10000;
+const REFRESCO_QR_MS = 3000;
+
 const estado = {
   token: sessionStorage.getItem("enlace_token") || "",
   negocioId: Number(sessionStorage.getItem("enlace_negocio_id") || 0) || null,
   negocios: [],
   pedidos: [],
   filtro: "todos",
-  timer: null,
   qrPedidoId: null,
   productoEnEdicion: null,
+  turno: 0,
+  cargando: false,
+  ultimaCarga: 0,
+  ultimosDatos: "",
 };
 
-const els = {
-  loginView: document.getElementById("loginView"),
-  appView: document.getElementById("appView"),
-  loginForm: document.getElementById("loginForm"),
-  email: document.getElementById("email"),
-  password: document.getElementById("password"),
-  loginBtn: document.getElementById("loginBtn"),
-  loginError: document.getElementById("loginError"),
-  tabLoginBtn: document.getElementById("tabLoginBtn"),
-  tabRegisterBtn: document.getElementById("tabRegisterBtn"),
-  registerForm: document.getElementById("registerForm"),
-  registerBtn: document.getElementById("registerBtn"),
-  registerError: document.getElementById("registerError"),
-  regNegocioNombre: document.getElementById("regNegocioNombre"),
-  regEmail: document.getElementById("regEmail"),
-  regPassword: document.getElementById("regPassword"),
-  backToLoginBtn: document.getElementById("backToLoginBtn"),
-  panelError: document.getElementById("panelError"),
-  negocioSelect: document.getElementById("negocioSelect"),
-  refreshBtn: document.getElementById("refreshBtn"),
-  logoutBtn: document.getElementById("logoutBtn"),
-  updatedAt: document.getElementById("updatedAt"),
-  countPendiente: document.getElementById("countPendiente"),
-  countPagado: document.getElementById("countPagado"),
-  countListo: document.getElementById("countListo"),
-  countEntregado: document.getElementById("countEntregado"),
-  amountPendiente: document.getElementById("amountPendiente"),
-  amountPagado: document.getElementById("amountPagado"),
-  amountListo: document.getElementById("amountListo"),
-  amountEntregado: document.getElementById("amountEntregado"),
-  filterButtons: document.querySelectorAll("[data-filtro]"),
-  listaPagados: document.getElementById("listaPagados"),
-  listaListos: document.getElementById("listaListos"),
-  listaPendientes: document.getElementById("listaPendientes"),
-  listaEntregados: document.getElementById("listaEntregados"),
-  revisionSection: document.getElementById("revisionSection"),
-  listaRevision: document.getElementById("listaRevision"),
-  configuracion: document.getElementById("configuracion"),
-  configMensaje: document.getElementById("configMensaje"),
-  configError: document.getElementById("configError"),
-  listaProductos: document.getElementById("listaProductos"),
-  productoForm: document.getElementById("productoForm"),
-  productoTitulo: document.getElementById("productoTitulo"),
-  productoNombre: document.getElementById("productoNombre"),
-  productoSku: document.getElementById("productoSku"),
-  productoPrecio: document.getElementById("productoPrecio"),
-  productoBtn: document.getElementById("productoBtn"),
-  productoCancelar: document.getElementById("productoCancelar"),
-  conexionesForm: document.getElementById("conexionesForm"),
-  conexionesBtn: document.getElementById("conexionesBtn"),
-  whatsappId: document.getElementById("whatsappId"),
-  bankAccountId: document.getElementById("bankAccountId"),
-  qrDialog: document.getElementById("qrDialog"),
-  qrTitulo: document.getElementById("qrTitulo"),
-  qrMonto: document.getElementById("qrMonto"),
-  qrImagen: document.getElementById("qrImagen"),
-  qrCerrar: document.getElementById("qrCerrar"),
-};
+// Elementos del panel por su id: els.loginForm, els.qrDialog, etc.
+const els = Object.fromEntries(
+  [...document.querySelectorAll("[id]")].map((elemento) => [elemento.id, elemento])
+);
+const botonesFiltro = document.querySelectorAll("[data-filtro]");
 
-const formatoMoneda = new Intl.NumberFormat("es-MX", {
-  style: "currency",
-  currency: "MXN",
-});
+const formatoMoneda = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+const dinero = (monto) => formatoMoneda.format(monto || 0);
 
 const etiquetasEstado = {
-  PENDIENTE: "Pendiente de pago",
+  PENDIENTE: "Esperando pago",
   PAGADO: "Pagado",
-  LISTO: "Listo",
+  LISTO: "Listo para entregar",
   ENTREGADO: "Entregado",
-  EXPIRADA: "Expirada",
-  CANCELADA: "Cancelada",
+  EXPIRADA: "Venció sin pago",
+  CANCELADA: "Cancelado",
 };
+
+function crear(etiqueta, clase, ...contenido) {
+  const elemento = document.createElement(etiqueta);
+  if (clase) elemento.className = clase;
+  elemento.append(...contenido.filter((parte) => parte != null && parte !== ""));
+  return elemento;
+}
+
+function crearBoton(clase, texto, alHacerClic) {
+  const boton = crear("button", `btn ${clase}`, texto);
+  boton.type = "button";
+  boton.addEventListener("click", () => alHacerClic(boton));
+  return boton;
+}
 
 function mostrarError(elemento, mensaje) {
   elemento.textContent = mensaje || "";
   elemento.hidden = !mensaje;
 }
 
+let temporizadorMensaje = null;
+function avisar(texto) {
+  clearTimeout(temporizadorMensaje);
+  els.mensaje.textContent = texto;
+  temporizadorMensaje = setTimeout(() => {
+    els.mensaje.textContent = "";
+  }, 6000);
+}
+
 async function api(ruta, opciones = {}) {
-  const cabeceras = { ...(opciones.cabeceras || {}) };
-  if (estado.token) cabeceras.Authorization = `Bearer ${estado.token}`;
+  const token = estado.token;
+  const cabeceras = {};
+  if (token) cabeceras.Authorization = `Bearer ${token}`;
   if (opciones.cuerpo) cabeceras["Content-Type"] = "application/json";
 
-  const respuesta = await fetch(ruta, {
-    method: opciones.metodo || "GET",
-    headers: cabeceras,
-    body: opciones.cuerpo ? JSON.stringify(opciones.cuerpo) : undefined,
-  });
-
-  let datos = null;
+  let respuesta;
   try {
-    datos = await respuesta.json();
+    respuesta = await fetch(ruta, {
+      method: opciones.metodo || "GET",
+      headers: cabeceras,
+      body: opciones.cuerpo ? JSON.stringify(opciones.cuerpo) : undefined,
+    });
   } catch (_error) {
-    datos = null;
+    throw new Error("No hay conexión con el servidor. Revisa tu internet.");
   }
+  const datos = await respuesta.json().catch(() => null);
 
-  if (respuesta.status === 401 && estado.token) {
+  if (respuesta.status === 401 && token && token === estado.token) {
     cerrarSesion("Tu sesión expiró. Vuelve a entrar.");
   }
   if (!respuesta.ok) {
-    throw new Error((datos && datos.error) || `Error ${respuesta.status}`);
+    throw new Error((datos && datos.error) || `El servidor respondió con error ${respuesta.status}.`);
   }
   return datos;
 }
 
+/* Acceso */
+
 function mostrarAuth(esRegistro) {
   els.loginForm.hidden = esRegistro;
   els.registerForm.hidden = !esRegistro;
-  els.tabLoginBtn.classList.toggle("active", !esRegistro);
-  els.tabRegisterBtn.classList.toggle("active", esRegistro);
+  els.tabLoginBtn.setAttribute("aria-pressed", String(!esRegistro));
+  els.tabRegisterBtn.setAttribute("aria-pressed", String(esRegistro));
   mostrarError(els.loginError, "");
   mostrarError(els.registerError, "");
-  if (esRegistro) els.regNegocioNombre.focus();
-  else els.email.focus();
+  (esRegistro ? els.regNegocioNombre : els.email).focus();
 }
 
 function mostrarLogin(mensaje) {
   els.loginView.hidden = false;
   els.appView.hidden = true;
+  document.title = "Entrar: Enlace Perfecto";
   mostrarAuth(false);
-  mostrarError(els.loginError, mensaje || "");
-  if (estado.timer) clearInterval(estado.timer);
-  estado.timer = null;
+  mostrarError(els.loginError, mensaje);
 }
 
 function mostrarPanel() {
   els.loginView.hidden = true;
   els.appView.hidden = false;
-  mostrarError(els.loginError, "");
-  mostrarError(els.panelError, "");
-}
-
-// Quita de pantalla todo lo del negocio actual antes de cargar otro o salir.
-function limpiarNegocio() {
-  els.qrDialog.close();
-  els.qrImagen.removeAttribute("src");
-  renderizar([]);
-  els.updatedAt.textContent = "";
-  els.revisionSection.hidden = true;
-  els.listaRevision.replaceChildren();
-  els.configuracion.hidden = true;
-  els.listaProductos.replaceChildren();
-  els.conexionesForm.reset();
-  els.conexionesBtn.disabled = true;
-  editarProducto(null);
-  mensajeConfig("");
+  mostrarVista();
 }
 
 function cerrarSesion(mensaje) {
@@ -167,281 +128,444 @@ function cerrarSesion(mensaje) {
   mostrarLogin(mensaje);
 }
 
-function crearVacio(texto) {
-  const parrafo = document.createElement("p");
-  parrafo.className = "empty";
-  parrafo.textContent = texto;
-  return parrafo;
+// Quita de pantalla todo lo del negocio actual antes de cargar otro o salir.
+function limpiarNegocio() {
+  estado.turno += 1;
+  estado.cargando = false;
+  estado.ultimosDatos = "";
+  els.qrDialog.close();
+  els.mensaje.textContent = "";
+  mostrarError(els.panelError, "");
+  filtrar("todos");
+  renderizar([], [], null);
+  els.avisoProductos.hidden = true;
+  els.listaProductos.replaceChildren();
+  els.conexionesForm.reset();
+  mostrarError(els.conexionesError, "");
+  els.conexionesBtn.disabled = true;
+  editarProducto(null);
 }
 
-function accionPedido(pedido, ruta, etiqueta) {
-  const boton = document.createElement("button");
-  boton.type = "button";
-  boton.className = "btn primary action";
-  boton.textContent = etiqueta;
-  boton.addEventListener("click", async () => {
+/* Navegación */
+
+function esOwner() {
+  const negocio = estado.negocios.find((n) => n.id === estado.negocioId);
+  return Boolean(negocio && negocio.rol === "OWNER");
+}
+
+function mostrarVista() {
+  const pedida = location.hash.slice(1);
+  const permitida =
+    VISTAS.includes(pedida) && (esOwner() || !VISTAS_OWNER.includes(pedida));
+  const vista = permitida ? pedida : "inicio";
+
+  document.querySelectorAll("[data-vista]").forEach((seccion) => {
+    seccion.hidden = seccion.dataset.vista !== vista;
+  });
+  document.querySelectorAll("[data-owner]").forEach((enlace) => {
+    enlace.hidden = !esOwner();
+  });
+  document.querySelectorAll("[data-nav]").forEach((enlace) => {
+    if (enlace.dataset.nav === vista) enlace.setAttribute("aria-current", "page");
+    else enlace.removeAttribute("aria-current");
+  });
+  document.title = `${vista[0].toUpperCase()}${vista.slice(1)}: Enlace Perfecto`;
+}
+
+/* Pedidos y cobros */
+
+function hora(fecha) {
+  return new Date(fecha).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+}
+
+function nombreDia(fecha) {
+  const dia = new Date(fecha);
+  const hoy = new Date();
+  const ayer = new Date();
+  ayer.setDate(hoy.getDate() - 1);
+  if (dia.toDateString() === hoy.toDateString()) return "Hoy";
+  if (dia.toDateString() === ayer.toDateString()) return "Ayer";
+  const texto = dia.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
+  return texto[0].toUpperCase() + texto.slice(1);
+}
+
+function botonAvanzar(pedido) {
+  const [ruta, etiqueta, aviso] =
+    pedido.estado === "PAGADO"
+      ? ["listo", "Ya está listo", "está listo para entregar"]
+      : ["entregar", "Marcar entregado", "quedó entregado"];
+  return crearBoton("primary", etiqueta, async (boton) => {
+    const negocioId = estado.negocioId;
     boton.disabled = true;
-    boton.textContent = "Procesando…";
     try {
       await api(`/api/pedidos/${pedido.id}/${ruta}`, {
         metodo: "POST",
-        cuerpo: { negocio_id: estado.negocioId },
+        cuerpo: { negocio_id: negocioId },
       });
-      await cargarPedidos();
+      if (negocioId !== estado.negocioId) return;
+      avisar(`El pedido ${pedido.folio} ${aviso}.`);
     } catch (error) {
-      mostrarError(els.panelError, error.message);
+      if (negocioId !== estado.negocioId) return;
+      avisar(error.message);
       boton.disabled = false;
-      boton.textContent = etiqueta;
-      await cargarPedidos().catch(() => {});
     }
+    await refrescar();
   });
-  return boton;
 }
 
 function botonQr(pedido) {
-  const boton = document.createElement("button");
-  boton.type = "button";
-  boton.className = "btn primary action";
-  boton.textContent = "Ver QR";
-  boton.addEventListener("click", async () => {
+  return crearBoton("secondary", "Ver QR", async (boton) => {
     const negocioId = estado.negocioId;
     boton.disabled = true;
     try {
       const { imagen } = await api(`/api/pedidos/${pedido.id}/qr`);
-      if (negocioId !== estado.negocioId) return;
-      estado.qrPedidoId = pedido.id;
-      els.qrTitulo.textContent = `Pedido ${pedido.folio}`;
-      els.qrMonto.textContent = formatoMoneda.format(pedido.total || 0);
-      els.qrImagen.src = `data:image/png;base64,${imagen}`;
-      els.qrDialog.showModal();
+      if (negocioId === estado.negocioId) abrirQr(pedido, imagen);
     } catch (error) {
-      mostrarError(els.panelError, error.message);
+      if (negocioId === estado.negocioId) avisar(error.message);
     } finally {
       boton.disabled = false;
     }
   });
-  return boton;
 }
 
-function tarjetaPedido(pedido, accion) {
-  const articulo = document.createElement("article");
-  articulo.className = "pedido";
-
-  const cabecera = document.createElement("div");
-  cabecera.className = "pedido-head";
-
-  const folio = document.createElement("span");
-  folio.className = "folio";
-  folio.textContent = pedido.folio;
-
-  const pill = document.createElement("span");
-  pill.className = `pill estado-${String(pedido.estado || "").toLowerCase()}`;
-  pill.textContent = etiquetasEstado[pedido.estado] || pedido.estado;
-
-  cabecera.append(folio, pill);
-  articulo.appendChild(cabecera);
-
-  const productos = document.createElement("p");
-  productos.className = "pedido-productos";
-  productos.textContent = (pedido.productos || []).join(" · ") || "Sin productos";
-  articulo.appendChild(productos);
-
-  const monto = document.createElement("p");
-  monto.className = "pedido-amount";
-  monto.textContent = formatoMoneda.format(pedido.total || 0);
-  articulo.appendChild(monto);
-
-  const meta = document.createElement("p");
-  meta.className = "pedido-meta";
-  const resto = document.createElement("span");
-  const hora = pedido.creado ? new Date(pedido.creado).toLocaleTimeString("es-MX") : "";
-  resto.textContent = `${hora} · Tel. ${pedido.telefono || ""}`;
-  if (pedido.estado === "PENDIENTE" && pedido.segundos_restantes != null) {
-    const minutos = Math.ceil(pedido.segundos_restantes / 60);
-    resto.textContent += ` · vence en ${minutos} min`;
-  }
-  meta.append(resto);
-  articulo.appendChild(meta);
-
-  if (pedido.estado === "PENDIENTE" && pedido.tiene_qr) {
-    articulo.appendChild(botonQr(pedido));
-  }
-  if (accion) articulo.appendChild(accionPedido(pedido, accion.ruta, accion.etiqueta));
-  return articulo;
+function tiempoRestante(pedido) {
+  return Math.max(0, Math.round((pedido.venceEn - Date.now()) / 1000));
 }
 
-function renderGrupo(contenedor, pedidos, textoVacio, accion) {
-  contenedor.replaceChildren();
-  if (!pedidos.length) {
-    contenedor.appendChild(crearVacio(textoVacio));
+function textoTiempo(pedido) {
+  const segundos = tiempoRestante(pedido);
+  if (!segundos) return "Vencido";
+  return `Vence en ${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, "0")}`;
+}
+
+function filaPedido(pedido) {
+  const datos = [pedido.folio, pedido.creado && hora(pedido.creado), `Tel. ${pedido.telefono}`];
+  const detalle = crear("p", "movimiento-dato");
+  datos.filter(Boolean).forEach((dato) => detalle.append(crear("span", "", dato), " "));
+
+  const situacion = crear(
+    "span",
+    `estado estado-${pedido.estado.toLowerCase()}`,
+    etiquetasEstado[pedido.estado] || pedido.estado
+  );
+  if (pedido.estado === "PENDIENTE") {
+    situacion.dataset.vence = pedido.id;
+    situacion.textContent = textoTiempo(pedido);
+  }
+
+  let accion = null;
+  if (pedido.estado === "PAGADO" || pedido.estado === "LISTO") {
+    accion = botonAvanzar(pedido);
+  } else if (pedido.estado === "PENDIENTE" && pedido.tiene_qr) {
+    accion = botonQr(pedido);
+  }
+  if (accion) accion.setAttribute("aria-label", `${accion.textContent}, pedido ${pedido.folio}`);
+
+  const fila = crear(
+    "article",
+    "movimiento",
+    crear(
+      "div",
+      "",
+      crear("p", "movimiento-titulo", (pedido.productos || []).join(", ") || "Sin productos"),
+      detalle
+    ),
+    crear("div", "movimiento-monto", crear("strong", "", dinero(pedido.total)), situacion),
+    accion && crear("div", "movimiento-acciones", accion)
+  );
+  fila.classList.toggle("con-accion", Boolean(accion));
+  fila.classList.toggle("no-cobrado", NO_COBRADOS.includes(pedido.estado));
+  return fila;
+}
+
+function filaRevision(pago) {
+  const recibido = pago.monto_recibido == null ? "Monto ilegible" : dinero(pago.monto_recibido);
+  const detalle = crear(
+    "p",
+    "movimiento-dato",
+    crear("span", "", pago.folio),
+    " ",
+    crear("span", "", `${nombreDia(pago.recibido)}, ${hora(pago.recibido)}`)
+  );
+  const motivo = pago.motivo[0].toUpperCase() + pago.motivo.slice(1);
+  return crear(
+    "article",
+    "movimiento",
+    crear("div", "", crear("p", "movimiento-titulo", motivo), detalle),
+    crear(
+      "div",
+      "movimiento-monto",
+      crear("strong", "", recibido),
+      crear("span", "estado estado-revision", `Esperado ${dinero(pago.monto_esperado)}`)
+    )
+  );
+}
+
+function llenarLista(contenedor, filas, textoVacio) {
+  contenedor.replaceChildren(...(filas.length ? filas : [crear("p", "vacio", textoVacio)]));
+}
+
+function renderMovimientos() {
+  if (!estado.ultimosDatos) {
+    els.movimientos.replaceChildren(crear("p", "vacio", "Cargando…"));
     return;
   }
-  pedidos.forEach((pedido) => contenedor.appendChild(tarjetaPedido(pedido, accion)));
-}
-
-function renderizar(pedidos) {
-  estado.pedidos = pedidos;
-  const porEstado = (estadoPedido) => pedidos.filter((p) => p.estado === estadoPedido);
-  const suma = (lista) =>
-    formatoMoneda.format(lista.reduce((acc, p) => acc + Number(p.total || 0), 0));
-  const pendientes = porEstado("PENDIENTE");
-  const pagados = porEstado("PAGADO");
-  const listos = porEstado("LISTO");
-  const entregados = porEstado("ENTREGADO");
-
-  if (els.qrDialog.open && !pendientes.some((p) => p.id === estado.qrPedidoId)) {
-    els.qrDialog.close();
+  const visibles = estado.pedidos.filter(
+    (p) =>
+      estado.filtro === "todos" ||
+      p.estado === estado.filtro ||
+      (estado.filtro === "NO_COBRADO" && NO_COBRADOS.includes(p.estado))
+  );
+  els.movimientos.replaceChildren();
+  let diaActual = null;
+  let lista = null;
+  visibles.forEach((pedido) => {
+    const dia = nombreDia(pedido.creado);
+    if (dia !== diaActual) {
+      diaActual = dia;
+      lista = crear("div", "lista");
+      els.movimientos.append(crear("h2", "dia", dia), lista);
+    }
+    lista.append(filaPedido(pedido));
+  });
+  if (!visibles.length) {
+    const texto =
+      estado.filtro === "todos"
+        ? "Aquí aparecerán los pedidos de tus clientes."
+        : "No hay pedidos con este estado.";
+    els.movimientos.append(crear("p", "vacio", texto));
   }
-
-  els.countPendiente.textContent = String(pendientes.length);
-  els.amountPendiente.textContent = suma(pendientes);
-  els.countPagado.textContent = String(pagados.length);
-  els.amountPagado.textContent = suma(pagados);
-  els.countListo.textContent = String(listos.length);
-  els.amountListo.textContent = suma(listos);
-  els.countEntregado.textContent = String(entregados.length);
-  els.amountEntregado.textContent = suma(entregados);
-
-  document.querySelectorAll("[data-estado]").forEach((seccion) => {
-    seccion.hidden =
-      estado.filtro !== "todos" && seccion.dataset.estado !== estado.filtro;
-  });
-
-  renderGrupo(els.listaPagados, pagados, "No hay pedidos pagados esperando preparación.", {
-    ruta: "listo",
-    etiqueta: "Ya está listo ✓",
-  });
-  renderGrupo(els.listaListos, listos, "Nada listo por entregar todavía.", {
-    ruta: "entregar",
-    etiqueta: "Marcar entregado ✓",
-  });
-  renderGrupo(els.listaPendientes, pendientes, "No hay cobros pendientes.", null);
-  renderGrupo(els.listaEntregados, entregados, "Aún no hay entregas recientes.", null);
-
-  const hora = new Date().toLocaleTimeString("es-MX");
-  els.updatedAt.textContent = `Tablero actualizado a las ${hora}. Se refresca cada 10 segundos.`;
 }
 
-function tarjetaRevision(pago) {
-  const articulo = document.createElement("article");
-  articulo.className = "pedido en-revision";
-  const recibido =
-    pago.monto_recibido == null ? "monto ilegible" : formatoMoneda.format(pago.monto_recibido);
-  [
-    ["folio", pago.folio],
-    ["pedido-amount", `Recibido: ${recibido}`],
-    ["pedido-productos", `Esperado: ${formatoMoneda.format(pago.monto_esperado)}`],
-    ["pedido-meta", `${pago.motivo} · ${new Date(pago.recibido).toLocaleString("es-MX")}`],
-  ].forEach(([clase, texto]) => {
-    const parrafo = document.createElement("p");
-    parrafo.className = clase;
-    parrafo.textContent = texto;
-    articulo.appendChild(parrafo);
+// Sin `resumen` aún no hay datos: no se muestran ceros que parezcan reales.
+function renderizar(pedidos, pagos, resumen) {
+  estado.pedidos = pedidos;
+  const porEstado = (nombre) => pedidos.filter((p) => p.estado === nombre);
+  const cantidad = (lista) => (lista.length ? String(lista.length) : "");
+
+  els.cobradoHoy.textContent = resumen ? dinero(resumen.cobrado) : "$…";
+  els.porCobrar.textContent = resumen ? dinero(resumen.por_cobrar) : "$…";
+  els.pagosHoy.textContent = !resumen
+    ? "Cargando…"
+    : !resumen.pagos
+      ? "Todavía no hay pagos hoy"
+      : resumen.pagos === 1
+        ? "1 pago confirmado por Pey"
+        : `${resumen.pagos} pagos confirmados por Pey`;
+  els.pendientesHoy.textContent = !resumen
+    ? ""
+    : resumen.pendientes === 1
+      ? "1 pedido"
+      : `${resumen.pendientes} pedidos`;
+
+  const grupos = [
+    ["PAGADO", els.countPagado, els.listaPagados, "Nada por preparar. Los pedidos llegan aquí al pagarse."],
+    ["LISTO", els.countListo, els.listaListos, "Nada por entregar."],
+    ["PENDIENTE", els.countPendiente, els.listaPendientes, "Ningún cliente tiene un pago pendiente."],
+  ];
+  grupos.forEach(([nombre, contador, lista, vacio]) => {
+    const grupo = porEstado(nombre);
+    contador.textContent = cantidad(grupo);
+    llenarLista(lista, grupo.map((p) => filaPedido(p)), resumen ? vacio : "Cargando…");
   });
-  return articulo;
+
+  els.avisoRevision.hidden = !pagos.length;
+  els.avisoRevision.replaceChildren(
+    crear(
+      "strong",
+      "",
+      pagos.length === 1 ? "1 pago necesita revisión" : `${pagos.length} pagos necesitan revisión`
+    ),
+    crear("span", "", pagos.length === 1 ? "No cuadra con su pedido." : "No cuadran con su pedido.")
+  );
+  els.revisionSection.hidden = !pagos.length;
+  els.listaRevision.replaceChildren(...pagos.map(filaRevision));
+  els.limiteCobros.hidden = pedidos.length < 100;
+  renderMovimientos();
+}
+
+function filtrar(filtro) {
+  estado.filtro = filtro;
+  botonesFiltro.forEach((boton) =>
+    boton.setAttribute("aria-pressed", String(boton.dataset.filtro === filtro))
+  );
 }
 
 async function cargarPedidos() {
   const negocioId = estado.negocioId;
   if (!negocioId) return;
-  const [pedidos, pagos] = await Promise.all([
-    api(`/api/pedidos?negocio_id=${encodeURIComponent(negocioId)}&limit=100`),
-    api(`/api/negocios/${negocioId}/pagos-en-revision`),
-  ]);
-  if (negocioId !== estado.negocioId) return;
-  renderizar(Array.isArray(pedidos) ? pedidos : []);
-  els.revisionSection.hidden = !pagos.length;
-  els.listaRevision.replaceChildren(...pagos.map(tarjetaRevision));
+  const turno = ++estado.turno;
+  estado.cargando = true;
+  estado.ultimaCarga = Date.now();
+  try {
+    const inicioDelDia = new Date();
+    inicioDelDia.setHours(0, 0, 0, 0);
+    const [pedidos, pagos, resumen] = await Promise.all([
+      api(`/api/pedidos?negocio_id=${negocioId}&limit=100`),
+      api(`/api/negocios/${negocioId}/pagos-en-revision`),
+      api(`/api/negocios/${negocioId}/resumen?desde=${inicioDelDia.toISOString()}`),
+    ]);
+    // Una carga más nueva, otro negocio o el cierre de sesión invalidan esta.
+    if (turno !== estado.turno) return;
+
+    // Redibujar solo si algo cambió: si no, se perdería el foco del teclado.
+    const datos = JSON.stringify([
+      new Date().toDateString(),
+      pedidos.map(({ segundos_restantes: _, ...resto }) => resto),
+      pagos,
+      resumen,
+    ]);
+    if (datos !== estado.ultimosDatos) {
+      estado.ultimosDatos = datos;
+      pedidos.forEach((pedido) => {
+        pedido.venceEn = Date.now() + pedido.segundos_restantes * 1000;
+      });
+      renderizar(pedidos, pagos, resumen);
+    }
+    mostrarError(els.panelError, "");
+    revisarQr();
+  } finally {
+    if (turno === estado.turno) estado.cargando = false;
+  }
 }
 
-function mensajeConfig(mensaje, error) {
-  els.configMensaje.textContent = mensaje || "";
-  mostrarError(els.configError, error || "");
+async function refrescar() {
+  const negocioId = estado.negocioId;
+  try {
+    await cargarPedidos();
+  } catch (error) {
+    if (negocioId && negocioId === estado.negocioId) {
+      mostrarError(els.panelError, `No pudimos actualizar los cobros. ${error.message}`);
+    }
+  }
 }
+
+/* QR */
+
+function abrirQr(pedido, imagen) {
+  estado.qrPedidoId = pedido.id;
+  els.qrTitulo.textContent = `Pedido ${pedido.folio}`;
+  els.qrMonto.textContent = dinero(pedido.total);
+  els.qrImagen.src = `data:image/png;base64,${imagen}`;
+  els.qrTiempo.textContent = textoTiempo(pedido);
+  els.qrCobro.hidden = false;
+  els.qrFinal.replaceChildren();
+  els.qrCerrar.textContent = "Cerrar";
+  els.qrDialog.showModal();
+  revisarQr();
+}
+
+function terminarQr(pagado) {
+  els.qrCobro.hidden = true;
+  els.qrImagen.removeAttribute("src");
+  els.qrFinal.classList.toggle("vencido", !pagado);
+  if (pagado) {
+    const palomita = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    palomita.setAttribute("viewBox", "0 0 24 24");
+    palomita.setAttribute("aria-hidden", "true");
+    const trazo = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    trazo.setAttribute("d", "M7 12.5l3.4 3.4L17 9");
+    palomita.append(trazo);
+    els.qrFinal.replaceChildren(palomita, "Pago recibido");
+    els.qrCerrar.textContent = "Listo";
+  } else {
+    els.qrFinal.replaceChildren("Este cobro ya venció");
+  }
+}
+
+// El QR abierto sigue a su pedido: celebra el pago o avisa que ya no sirve.
+function revisarQr() {
+  if (!els.qrDialog.open || els.qrCobro.hidden) return;
+  const pedido = estado.pedidos.find((p) => p.id === estado.qrPedidoId);
+  if (!pedido) return;
+  if (pedido.estado === "PENDIENTE") els.qrTiempo.textContent = textoTiempo(pedido);
+  else terminarQr(COBRADOS.includes(pedido.estado));
+}
+
+/* Configuración */
 
 function editarProducto(producto) {
   estado.productoEnEdicion = producto;
   els.productoTitulo.textContent = producto ? `Editar ${producto.nombre}` : "Agregar producto";
-  els.productoBtn.textContent = producto ? "Guardar cambios" : "Agregar";
+  els.productoBtn.textContent = producto ? "Guardar producto" : "Agregar producto";
   els.productoCancelar.hidden = !producto;
   els.productoNombre.value = producto ? producto.nombre : "";
   els.productoSku.value = (producto && producto.sku) || "";
   els.productoPrecio.value = producto ? producto.precio : "";
+  mostrarError(els.productoError, "");
   if (producto) els.productoNombre.focus();
 }
 
-// Con los botones desactivados durante la petición no se envía dos veces.
-async function guardarConfig(boton, ruta, metodo, cuerpo, mensaje) {
+// Con el botón desactivado durante la petición no se envía dos veces.
+async function guardarConfig(boton, ruta, metodo, cuerpo, mensaje, alFallar) {
   const negocioId = estado.negocioId;
   boton.disabled = true;
   try {
     await api(`/api/negocios/${negocioId}/${ruta}`, { metodo, cuerpo });
     if (negocioId !== estado.negocioId) return false;
-    mensajeConfig(mensaje);
+    alFallar("");
+    avisar(mensaje);
     return true;
   } catch (error) {
-    mensajeConfig("", error.message);
+    if (negocioId === estado.negocioId) alFallar(error.message);
     return false;
   } finally {
     boton.disabled = false;
   }
 }
 
-function tarjetaProducto(producto) {
-  const articulo = document.createElement("article");
-  articulo.className = "pedido";
-  const nombre = document.createElement("p");
-  nombre.className = "folio";
-  nombre.textContent = producto.nombre;
-  const detalle = document.createElement("p");
-  detalle.className = "pedido-meta";
-  detalle.textContent = [
-    formatoMoneda.format(Number(producto.precio)),
-    producto.sku ? `SKU ${producto.sku}` : "Sin SKU",
-    producto.activo ? "Activo" : "Inactivo",
-  ].join(" · ");
-
-  const acciones = document.createElement("div");
-  acciones.className = "producto-acciones";
-  const editar = document.createElement("button");
-  editar.type = "button";
-  editar.className = "btn secondary";
-  editar.textContent = "Editar";
+function filaProducto(producto) {
+  const editar = crearBoton("secondary", "Editar", () => editarProducto(producto));
   editar.setAttribute("aria-label", `Editar ${producto.nombre}`);
-  editar.addEventListener("click", () => editarProducto(producto));
 
-  const alternar = document.createElement("button");
-  alternar.type = "button";
-  alternar.className = "btn secondary";
-  alternar.textContent = producto.activo ? "Desactivar" : "Activar";
-  alternar.setAttribute("aria-label", `${alternar.textContent} ${producto.nombre}`);
-  alternar.addEventListener("click", async () => {
+  const etiqueta = producto.activo ? "Desactivar" : "Activar";
+  const alternar = crearBoton("secondary", etiqueta, async (boton) => {
     const { id } = producto;
     const guardado = await guardarConfig(
-      alternar,
+      boton,
       `productos/${id}`,
       "PUT",
       { activo: !producto.activo },
-      `${producto.nombre} quedó ${producto.activo ? "inactivo" : "activo"}.`
+      `${producto.nombre} quedó ${producto.activo ? "inactivo" : "activo"}.`,
+      (mensaje) => mensaje && avisar(mensaje)
     );
     if (!guardado) return;
     if (estado.productoEnEdicion && estado.productoEnEdicion.id === id) editarProducto(null);
     await cargarProductos();
   });
-  acciones.append(editar, alternar);
-  articulo.append(nombre, detalle, acciones);
-  return articulo;
+  alternar.setAttribute("aria-label", `${etiqueta} ${producto.nombre}`);
+
+  const fila = crear(
+    "article",
+    "movimiento con-accion",
+    crear(
+      "div",
+      "",
+      crear("p", "movimiento-titulo", producto.nombre),
+      crear("p", "movimiento-dato", producto.sku ? `SKU ${producto.sku}` : "Sin SKU")
+    ),
+    crear(
+      "div",
+      "movimiento-monto",
+      crear("strong", "", dinero(Number(producto.precio))),
+      crear("span", "estado", producto.activo ? "Activo" : "Inactivo")
+    ),
+    crear("div", "movimiento-acciones", editar, alternar)
+  );
+  fila.classList.toggle("no-cobrado", !producto.activo);
+  return fila;
 }
 
 async function leerConfiguracion() {
   const negocioId = estado.negocioId;
   const config = await api(`/api/negocios/${negocioId}/configuracion`);
   if (negocioId !== estado.negocioId) return null;
-  els.listaProductos.replaceChildren(
-    ...(config.productos.length
-      ? config.productos.map(tarjetaProducto)
-      : [crearVacio("Agrega tu primer producto para empezar a vender.")])
+  llenarLista(
+    els.listaProductos,
+    config.productos.map(filaProducto),
+    "Agrega tu primer producto para empezar a vender."
   );
+  els.avisoProductos.hidden = config.productos.some((p) => p.activo);
   return config;
 }
 
@@ -450,15 +574,13 @@ async function cargarProductos() {
   try {
     await leerConfiguracion();
   } catch (error) {
-    mensajeConfig("", error.message);
+    avisar(error.message);
   }
 }
 
 async function cargarConfiguracion() {
-  const negocio = estado.negocios.find((n) => n.id === estado.negocioId);
-  const esOwner = Boolean(negocio && negocio.rol === "OWNER");
-  els.configuracion.hidden = !esOwner;
-  if (!esOwner) return;
+  if (!esOwner()) return;
+  const negocioId = estado.negocioId;
   try {
     const config = await leerConfiguracion();
     if (!config) return;
@@ -467,130 +589,145 @@ async function cargarConfiguracion() {
     // Sin los valores actuales, guardar borraría las conexiones.
     els.conexionesBtn.disabled = false;
   } catch (error) {
-    mensajeConfig("", error.message);
+    if (negocioId !== estado.negocioId) return;
+    const mensaje = `No pudimos cargar tu configuración. ${error.message}`;
+    mostrarError(els.conexionesError, mensaje);
+    llenarLista(els.listaProductos, [], mensaje);
   }
+}
+
+/* Sesión */
+
+async function abrirNegocio(negocioId) {
+  estado.negocioId = negocioId;
+  sessionStorage.setItem("enlace_negocio_id", String(negocioId));
+  els.negocioSelect.value = String(negocioId);
+  limpiarNegocio();
+  mostrarPanel();
+  await Promise.all([refrescar(), cargarConfiguracion()]);
 }
 
 async function cargarMe() {
   const datos = await api("/api/me");
   estado.negocios = datos.negocios || [];
-
-  els.negocioSelect.replaceChildren();
-  estado.negocios.forEach((negocio) => {
-    const opcion = document.createElement("option");
-    opcion.value = String(negocio.id);
-    opcion.textContent = negocio.rol ? `${negocio.nombre} (${negocio.rol})` : negocio.nombre;
-    els.negocioSelect.appendChild(opcion);
-  });
+  els.negocioSelect.replaceChildren(
+    ...estado.negocios.map((negocio) => new Option(negocio.nombre, negocio.id))
+  );
+  els.negocioSelect.hidden = estado.negocios.length < 2;
+  els.negocioNombre.hidden = estado.negocios.length !== 1;
+  els.negocioNombre.textContent = estado.negocios.length === 1 ? estado.negocios[0].nombre : "";
 
   if (!estado.negocios.length) {
     estado.negocioId = null;
     limpiarNegocio();
     mostrarPanel();
-    mostrarError(els.panelError, "Tu usuario no tiene un negocio activo asignado.");
+    mostrarError(
+      els.panelError,
+      "Tu usuario no tiene un negocio activo asignado. Pide acceso al dueño."
+    );
     return;
   }
+  const guardado = estado.negocios.find((n) => n.id === estado.negocioId);
+  await abrirNegocio((guardado || estado.negocios[0]).id);
+}
 
-  const guardado = estado.negocios.some((n) => n.id === estado.negocioId);
-  if (!guardado) estado.negocioId = estado.negocios[0].id;
-  els.negocioSelect.value = String(estado.negocioId);
-  sessionStorage.setItem("enlace_negocio_id", String(estado.negocioId));
-
-  mostrarPanel();
-  await Promise.all([cargarPedidos(), cargarConfiguracion()]);
-
-  if (!estado.timer) {
-    estado.timer = setInterval(() => {
-      if (!document.hidden && estado.token) {
-        cargarPedidos().catch((error) => mostrarError(els.panelError, error.message));
-      }
-    }, 10000);
+async function entrar(ruta, cuerpo, campoPassword, boton, elementoError) {
+  mostrarError(elementoError, "");
+  boton.disabled = true;
+  try {
+    const datos = await api(ruta, { metodo: "POST", cuerpo });
+    estado.token = datos.token;
+    sessionStorage.setItem("enlace_token", datos.token);
+    campoPassword.value = "";
+    await cargarMe();
+  } catch (error) {
+    mostrarError(elementoError, error.message);
+  } finally {
+    boton.disabled = false;
   }
 }
 
-els.tabRegisterBtn.addEventListener("click", () => mostrarAuth(true));
 els.tabLoginBtn.addEventListener("click", () => mostrarAuth(false));
-els.backToLoginBtn.addEventListener("click", () => mostrarAuth(false));
+els.tabRegisterBtn.addEventListener("click", () => mostrarAuth(true));
 
-els.registerForm.addEventListener("submit", async (evento) => {
+els.loginForm.addEventListener("submit", (evento) => {
   evento.preventDefault();
-  mostrarError(els.registerError, "");
-  els.registerBtn.disabled = true;
-  els.registerBtn.textContent = "Creando tu cuenta…";
-  try {
-    const datos = await api("/auth/register", {
-      metodo: "POST",
-      cuerpo: {
-        negocio_nombre: els.regNegocioNombre.value.trim(),
-        email: els.regEmail.value.trim(),
-        password: els.regPassword.value,
-      },
-    });
-    estado.token = datos.token;
-    sessionStorage.setItem("enlace_token", datos.token);
-    els.regPassword.value = "";
-    mostrarAuth(false);
-    await cargarMe();
-  } catch (error) {
-    mostrarError(els.registerError, error.message || "No pudimos crear tu cuenta.");
-  } finally {
-    els.registerBtn.disabled = false;
-    els.registerBtn.textContent = "Crear cuenta y entrar →";
-  }
+  entrar(
+    "/auth/login",
+    { email: els.email.value.trim(), password: els.password.value },
+    els.password,
+    els.loginBtn,
+    els.loginError
+  );
 });
 
-els.loginForm.addEventListener("submit", async (evento) => {
+els.registerForm.addEventListener("submit", (evento) => {
   evento.preventDefault();
-  mostrarError(els.loginError, "");
-  els.loginBtn.disabled = true;
-  els.loginBtn.textContent = "Entrando…";
-  try {
-    const datos = await api("/auth/login", {
-      metodo: "POST",
-      cuerpo: {
-        email: els.email.value.trim(),
-        password: els.password.value,
-      },
-    });
-    estado.token = datos.token;
-    sessionStorage.setItem("enlace_token", datos.token);
-    els.password.value = "";
-    await cargarMe();
-  } catch (error) {
-    mostrarError(els.loginError, error.message || "No pudimos iniciar sesión.");
-  } finally {
-    els.loginBtn.disabled = false;
-    els.loginBtn.textContent = "Entrar al panel →";
-  }
+  entrar(
+    "/auth/register",
+    {
+      negocio_nombre: els.regNegocioNombre.value.trim(),
+      email: els.regEmail.value.trim(),
+      password: els.regPassword.value,
+    },
+    els.regPassword,
+    els.registerBtn,
+    els.registerError
+  );
 });
 
-els.negocioSelect.addEventListener("change", async () => {
-  estado.negocioId = Number(els.negocioSelect.value) || null;
-  if (estado.negocioId) {
-    sessionStorage.setItem("enlace_negocio_id", String(estado.negocioId));
-  }
-  limpiarNegocio();
-  try {
-    await Promise.all([cargarPedidos(), cargarConfiguracion()]);
-  } catch (error) {
-    mostrarError(els.panelError, error.message);
-  }
+els.logoutBtn.addEventListener("click", () => cerrarSesion(""));
+els.negocioSelect.addEventListener("change", () =>
+  abrirNegocio(Number(els.negocioSelect.value))
+);
+
+window.addEventListener("hashchange", () => {
+  if (els.appView.hidden) return;
+  mostrarVista();
+  window.scrollTo(0, 0);
+});
+
+botonesFiltro.forEach((boton) => {
+  boton.addEventListener("click", () => {
+    filtrar(boton.dataset.filtro);
+    renderMovimientos();
+  });
+});
+
+document.querySelectorAll("[data-ir-filtro]").forEach((enlace) => {
+  enlace.addEventListener("click", () => {
+    filtrar(enlace.dataset.irFiltro);
+    renderMovimientos();
+  });
+});
+
+els.avisoRevision.addEventListener("click", () => {
+  filtrar("todos");
+  renderMovimientos();
+});
+
+els.qrCerrar.addEventListener("click", () => els.qrDialog.close());
+els.qrDialog.addEventListener("close", () => {
+  estado.qrPedidoId = null;
+  els.qrImagen.removeAttribute("src");
 });
 
 els.productoForm.addEventListener("submit", async (evento) => {
   evento.preventDefault();
   const producto = estado.productoEnEdicion;
+  const nombre = els.productoNombre.value.trim();
   const guardado = await guardarConfig(
     els.productoBtn,
     producto ? `productos/${producto.id}` : "productos",
     producto ? "PUT" : "POST",
     {
-      nombre: els.productoNombre.value,
+      nombre,
       sku: els.productoSku.value,
       precio: els.productoPrecio.value.trim(),
       activo: producto ? producto.activo : true,
     },
-    "Producto guardado."
+    producto ? `${nombre} se guardó.` : `${nombre} se agregó.`,
+    (mensaje) => mostrarError(els.productoError, mensaje)
   );
   if (!guardado) return;
   editarProducto(null);
@@ -599,9 +736,9 @@ els.productoForm.addEventListener("submit", async (evento) => {
 
 els.productoCancelar.addEventListener("click", () => editarProducto(null));
 
-els.conexionesForm.addEventListener("submit", async (evento) => {
+els.conexionesForm.addEventListener("submit", (evento) => {
   evento.preventDefault();
-  await guardarConfig(
+  guardarConfig(
     els.conexionesBtn,
     "configuracion",
     "PUT",
@@ -609,36 +746,26 @@ els.conexionesForm.addEventListener("submit", async (evento) => {
       whatsapp_phone_number_id: els.whatsappId.value,
       bank_account_id: els.bankAccountId.value,
     },
-    "Conexiones guardadas."
+    "Las conexiones se guardaron.",
+    (mensaje) => mostrarError(els.conexionesError, mensaje)
   );
 });
 
-els.filterButtons.forEach((boton) => {
-  boton.addEventListener("click", () => {
-    estado.filtro = boton.dataset.filtro;
-    els.filterButtons.forEach((otro) =>
-      otro.classList.toggle("active", otro === boton)
-    );
-    renderizar(estado.pedidos);
+// Un solo reloj: cuenta regresiva cada segundo y recarga cuando toca.
+setInterval(() => {
+  if (document.hidden || !estado.token || !estado.negocioId) return;
+  document.querySelectorAll("[data-vence]").forEach((etiqueta) => {
+    const pedido = estado.pedidos.find((p) => p.id === Number(etiqueta.dataset.vence));
+    if (pedido) etiqueta.textContent = textoTiempo(pedido);
   });
-});
-
-els.refreshBtn.addEventListener("click", async () => {
-  mostrarError(els.panelError, "");
-  try {
-    await cargarPedidos();
-  } catch (error) {
-    mostrarError(els.panelError, error.message);
-  }
-});
-
-els.qrCerrar.addEventListener("click", () => els.qrDialog.close());
-
-els.logoutBtn.addEventListener("click", () => cerrarSesion(""));
+  revisarQr();
+  const espera = els.qrDialog.open ? REFRESCO_QR_MS : REFRESCO_MS;
+  if (!estado.cargando && Date.now() - estado.ultimaCarga >= espera) refrescar();
+}, 1000);
 
 if (estado.token) {
   cargarMe().catch((error) => {
-    cerrarSesion(error.message || "Tu sesión expiró. Vuelve a entrar.");
+    if (estado.token) cerrarSesion(error.message);
   });
 } else {
   mostrarLogin("");

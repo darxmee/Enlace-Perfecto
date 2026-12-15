@@ -76,10 +76,10 @@ flowchart LR
 
 ### Panel del negocio
 
-Tutorial y panel web con paleta verde (`#679C76`, `#B5CFAE`, `#4A7A5A`), botones grandes:
+Página de inicio y panel web con estilo de app bancaria. Los colores y la letra se definen en `frontend/base.css`:
 
-- `/tutorial`: explicación sencilla en 4 pasos para el negocio.
-- `/panel`: acceso y tablero operativo.
+- `/tutorial`: página de inicio, con un cobro de ejemplo explicado en 4 pasos.
+- `/panel`: acceso y panel, con las secciones Inicio, Cobros, Productos y Ajustes.
 
 El panel incluye:
 
@@ -87,14 +87,14 @@ El panel incluye:
 - **Primer inicio:** solo si aún no existe ningún usuario, el primer registro crea
   usuario + negocio + membresía `OWNER` y entra directo. Después el registro público se cierra.
 - Selector de negocio según membresías activas.
-- KPIs por estado con conteo y monto: por cobrar, pagados, listos y entregados.
-- Filtros por estado.
-- Tarjetas con folio, productos, monto, hora, teléfono y tiempo restante de pago.
-- **Ver QR** en los pedidos por cobrar.
+- **Inicio:** lo cobrado hoy, lo que falta por cobrar y los pedidos por preparar, por entregar y esperando pago.
+- **Cobros:** los últimos 100 pedidos por día, con filtros por estado.
+- Cada pedido muestra folio, productos, monto, hora, teléfono y tiempo restante de pago.
+- **Ver QR** en los pedidos por cobrar, con cuenta regresiva y aviso de **Pago recibido**.
 - Pagos en revisión, con monto esperado, monto recibido y motivo.
-- Configuración para el dueño: productos, número de WhatsApp y cuenta de Pey.
+- **Productos** y **Ajustes**, solo para el dueño: catálogo, número de WhatsApp y cuenta de Pey.
 - Acciones **Ya está listo** y **Marcar entregado**.
-- Refresco automático cada 10 segundos.
+- Refresco automático cada 10 segundos, o cada 3 con el QR abierto.
 
 ### Seguridad y control multi-negocio
 
@@ -196,7 +196,7 @@ Luego abre:
 
 ### Demo sin llaves de Pey
 
-Arranca la app con `MODO_SIMULADO=true`, crea tu cuenta en el panel y agrega al menos un producto en **Configuración**. Después:
+Arranca la app con `MODO_SIMULADO=true`, crea tu cuenta en el panel y agrega al menos un producto en **Productos**. Después:
 
 ```bash
 MODO_SIMULADO=true docker compose up -d --build
@@ -252,6 +252,7 @@ Notas:
 | `POST /api/orders` | Crear orden y cobro para un negocio propio | Bearer + membresía |
 | `GET /api/pedidos?negocio_id=&limit=&offset=` | Listar pedidos del negocio | Bearer + membresía |
 | `GET /api/pedidos/<id>/qr` | Imagen del QR de un pedido por cobrar | Bearer + membresía |
+| `GET /api/negocios/<id>/resumen?desde=` | Cobrado desde esa fecha y monto por cobrar | Bearer + membresía |
 | `GET /api/negocios/<id>/pagos-en-revision` | Últimos 100 pagos que no cuadran | Bearer + membresía |
 | `GET/PUT /api/negocios/<id>/configuracion` | Productos y conexiones del negocio | Bearer + `OWNER` |
 | `POST /api/negocios/<id>/productos` | Crear producto | Bearer + `OWNER` |
@@ -320,7 +321,7 @@ Eso usa una BD externa por `DATABASE_URL`; el servicio `db` local queda bajo el 
 - Los avisos por WhatsApp son síncronos y sin outbox de reintentos; si Meta falla, el estado en BD manda y el aviso puede perderse.
 - Los pagos en revisión se consultan en el panel, pero todavía no se pueden aceptar ni devolver desde ahí.
 - Los mensajes de WhatsApp salen siempre del número configurado en el servidor, aunque haya varios negocios.
-- El panel se actualiza por polling cada 10 segundos, no por WebSockets.
+- El panel se actualiza por polling cada 10 segundos (3 con el QR abierto), no por WebSockets.
 - Los planes gratuitos de hosting/BD pueden dormirse o pausarse; la ruta gratuita está pensada para demo de hackathon.
 
 ---

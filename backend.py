@@ -683,6 +683,22 @@ def api_pagos_en_revision(negocio_id: int):
         return jsonify(pedidos_service.listar_pagos_en_revision(db, negocio_id)), 200
 
 
+@app.route("/api/negocios/<int:negocio_id>/resumen", methods=["GET"])
+@requiere_auth
+def api_resumen(negocio_id: int):
+    if negocio_id not in g.negocio_ids:
+        return jsonify(error="Sin acceso a este negocio"), 403
+    # El navegador manda el inicio de su día: el servidor no conoce su zona horaria.
+    try:
+        desde = datetime.fromisoformat(request.args.get("desde", ""))
+    except ValueError:
+        desde = None
+    if desde is None or desde.tzinfo is None:
+        return jsonify(error="desde debe ser una fecha ISO con zona horaria"), 400
+    with SessionLocal() as db:
+        return jsonify(pedidos_service.resumen_de_cobros(db, negocio_id, desde)), 200
+
+
 @app.errorhandler(negocio_service.DatoInvalido)
 def _dato_invalido(error):
     return jsonify(error=str(error)), 400

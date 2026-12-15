@@ -411,6 +411,28 @@ def _guardar_en_revision(
     return True
 
 
+def resumen_de_cobros(db, negocio_id: int, desde: datetime) -> dict:
+    """Pagos confirmados a partir de `desde` y cobros todavía vigentes."""
+    pagado = Pedido.pagado_en >= desde
+    pendiente = and_(
+        Pedido.estado == ESTADO_PENDIENTE, Pedido.expira_en > datetime.now(timezone.utc)
+    )
+    cobrado, pagos, por_cobrar, pendientes = db.execute(
+        select(
+            func.coalesce(func.sum(Pedido.importe).filter(pagado), 0),
+            func.count().filter(pagado),
+            func.coalesce(func.sum(Pedido.importe).filter(pendiente), 0),
+            func.count().filter(pendiente),
+        ).where(Pedido.negocio_id == negocio_id)
+    ).one()
+    return {
+        "cobrado": float(cobrado),
+        "pagos": pagos,
+        "por_cobrar": float(por_cobrar),
+        "pendientes": pendientes,
+    }
+
+
 def listar_pagos_en_revision(db, negocio_id: int) -> list[dict]:
     filas = db.execute(
         select(PagoEnRevision, Pedido)

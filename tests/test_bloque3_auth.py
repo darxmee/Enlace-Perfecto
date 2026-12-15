@@ -157,6 +157,43 @@ class TestBloque3Auth(unittest.TestCase):
         respuesta = cliente.get(f"/api/pedidos/{ids['ok']}/qr", headers=cabecera)
         self.assertEqual(respuesta.get_json(), {"imagen": "UE5H"})
 
+    def test_resumen_de_cobros(self):
+        dueno = self._usuario("resumen@example.com")
+        negocio = self._negocio_con_membresia(dueno)
+        ajeno = self._negocio_con_membresia(None)
+        hoy = _ahora()
+        ayer = hoy - timedelta(days=1)
+        with self.Session() as db:
+            for i, (negocio_id, estado, pagado_en) in enumerate((
+                (negocio, "PAGADO", hoy), (negocio, "ENTREGADO", hoy),
+                (negocio, "ENTREGADO", ayer), (ajeno, "PAGADO", hoy),
+                (negocio, "PENDIENTE", None), (negocio, "EXPIRADA", None),
+            )):
+                pedido = db.get(Pedido, self._pedido(negocio_id, folio=f"R{i}", estado=estado))
+                pedido.pagado_en = pagado_en
+            vencido = db.get(Pedido, self._pedido(negocio, folio="R9", estado="PENDIENTE"))
+            vencido.expira_en = ayer
+            db.commit()
+        cliente = backend.app.test_client()
+        cabecera = self._cabecera("resumen@example.com")
+
+        def pedir(negocio_id, desde, **kwargs):
+            return cliente.get(
+                f"/api/negocios/{negocio_id}/resumen", query_string={"desde": desde}, **kwargs
+            )
+
+        desde = (hoy - timedelta(hours=1)).isoformat()
+        respuesta = pedir(negocio, desde, headers=cabecera)
+        self.assertEqual(respuesta.get_json(), {
+            "cobrado": 100.0, "pagos": 2, "por_cobrar": 50.0, "pendientes": 1,
+        })
+        vacio = self._negocio_con_membresia(dueno)
+        self.assertEqual(pedir(vacio, desde, headers=cabecera).get_json()["cobrado"], 0)
+        self.assertEqual(pedir(ajeno, desde, headers=cabecera).status_code, 403)
+        self.assertEqual(pedir(negocio, desde).status_code, 401)
+        for malo in ("", "ayer", "2026-12-15T00:00:00"):
+            self.assertEqual(pedir(negocio, malo, headers=cabecera).status_code, 400)
+
     def test_fechas_con_zona(self):
         dueno = self._usuario("hora@example.com")
         negocio = self._negocio_con_membresia(dueno)

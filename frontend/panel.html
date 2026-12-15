@@ -2,259 +2,268 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta
-      name="description"
-      content="Panel del negocio de Enlace Perfecto: pedidos pagados, listos y entregados."
-    />
-    <title>Panel del negocio · Enlace Perfecto</title>
-    <link rel="stylesheet" href="/tutorial-assets/panel.css?v=4" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Panel del negocio de Enlace Perfecto: cobros, pedidos y productos." />
+    <meta name="theme-color" content="#0d4633" />
+    <title>Panel del negocio: Enlace Perfecto</title>
+    <link rel="icon" href="/tutorial-assets/marca.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/tutorial-assets/base.css?v=5" />
+    <link rel="stylesheet" href="/tutorial-assets/panel.css?v=5" />
   </head>
   <body>
-    <div class="bg-orbs" aria-hidden="true">
-      <span class="orb orb-green"></span>
-      <span class="orb orb-light"></span>
+    <!-- Acceso -->
+    <div id="loginView" class="acceso">
+      <section class="acceso-marca">
+        <a class="marca" href="/tutorial">
+          <img src="/tutorial-assets/marca.svg" alt="" />
+          Enlace Perfecto
+        </a>
+        <p class="acceso-lema">Prepara solo lo que ya está pagado.</p>
+        <a class="acceso-tutorial" href="/tutorial">Ver cómo funciona</a>
+      </section>
+
+      <main class="acceso-forma">
+        <div>
+          <div class="segmentos" role="group" aria-label="Iniciar sesión o crear la primera cuenta">
+            <button id="tabLoginBtn" type="button" aria-pressed="true">Iniciar sesión</button>
+            <button id="tabRegisterBtn" type="button" aria-pressed="false">Primer inicio</button>
+          </div>
+
+          <form id="loginForm" novalidate>
+            <h1>Entra a tu negocio</h1>
+            <label for="email">Correo electrónico</label>
+            <input id="email" name="email" type="email" autocomplete="username" required />
+            <label for="password">Contraseña</label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+            <p id="loginError" class="error" role="alert" hidden></p>
+            <button id="loginBtn" class="btn primary" type="submit">Entrar</button>
+          </form>
+
+          <form id="registerForm" novalidate hidden>
+            <h1>Crea tu cuenta y tu negocio</h1>
+            <p class="ayuda">
+              Solo sirve para la primera cuenta. Si ya existe una, inicia sesión.
+            </p>
+            <label for="regNegocioNombre">Nombre del negocio</label>
+            <input
+              id="regNegocioNombre"
+              name="negocio_nombre"
+              type="text"
+              autocomplete="organization"
+              required
+              placeholder="Taquería Luna"
+            />
+            <label for="regEmail">Correo electrónico</label>
+            <input id="regEmail" name="email" type="email" autocomplete="username" required />
+            <label for="regPassword">Contraseña</label>
+            <input
+              id="regPassword"
+              name="password"
+              type="password"
+              autocomplete="new-password"
+              aria-describedby="regPasswordAyuda"
+              required
+            />
+            <p id="regPasswordAyuda" class="ayuda">Al menos 10 caracteres, con letras y números.</p>
+            <p id="registerError" class="error" role="alert" hidden></p>
+            <button id="registerBtn" class="btn primary" type="submit">Crear cuenta</button>
+          </form>
+        </div>
+      </main>
     </div>
 
-    <header class="topbar">
-      <a class="brand" href="/panel" aria-label="Enlace Perfecto, panel del negocio">
-        <span class="brand-mark" aria-hidden="true">EP</span>
-        <span>Enlace Perfecto</span>
-      </a>
-      <a class="badge" href="/tutorial">Ver tutorial</a>
-    </header>
-
-    <main>
-      <!-- Login -->
-      <section id="loginView" class="card login-card">
-        <p class="eyebrow">Panel del negocio</p>
-        <h1>Entra a tu tablero</h1>
-        <p class="lead">
-          Revisa pedidos pagados, márcalos listos y entrégalos. Tu cliente
-          sigue en WhatsApp: aquí solo gestionas tu operación.
-        </p>
-
-        <ul class="trust-list">
-          <li>✓ Pago confirmado por Pey</li>
-          <li>✓ Solo preparas pedidos pagados</li>
-          <li>✓ Historial por usuario y negocio</li>
-        </ul>
-
-        <div class="auth-tabs" role="group" aria-label="Iniciar sesión o crear la primera cuenta">
-          <button id="tabLoginBtn" class="auth-tab active" type="button">Iniciar sesión</button>
-          <button id="tabRegisterBtn" class="auth-tab" type="button">Primer inicio</button>
-        </div>
-
-        <form id="loginForm" novalidate>
-          <label for="email">Correo electrónico</label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            autocomplete="username"
-            required
-            placeholder="tu@negocio.com"
-          />
-
-          <label for="password">Contraseña</label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            required
-            placeholder="Tu contraseña"
-          />
-
-          <p id="loginError" class="error" role="alert" hidden></p>
-
-          <button id="loginBtn" class="btn primary big" type="submit">
-            Entrar al panel →
-          </button>
-        </form>
-
-        <form id="registerForm" novalidate hidden>
-          <h2 class="register-title">Crea tu cuenta y tu negocio</h2>
-          <p class="register-hint">
-            Esto solo funciona para la primera cuenta del sistema. Después,
-            el registro público se deshabilita.
-          </p>
-
-          <label for="regNegocioNombre">Nombre del negocio</label>
-          <input
-            id="regNegocioNombre"
-            name="negocio_nombre"
-            type="text"
-            autocomplete="organization"
-            required
-            placeholder="Ej. Taquería Luna"
-          />
-
-          <label for="regEmail">Tu correo electrónico</label>
-          <input
-            id="regEmail"
-            name="email"
-            type="email"
-            autocomplete="username"
-            required
-            placeholder="tu@negocio.com"
-          />
-
-          <label for="regPassword">Crea una contraseña</label>
-          <input
-            id="regPassword"
-            name="password"
-            type="password"
-            autocomplete="new-password"
-            required
-            placeholder="Mínimo 10 caracteres, con letras y números"
-          />
-
-          <p id="registerError" class="error" role="alert" hidden></p>
-
-          <button id="registerBtn" class="btn primary big" type="submit">
-            Crear cuenta y entrar →
-          </button>
-
-          <button id="backToLoginBtn" class="btn secondary big" type="button">
-            ← Ya tengo cuenta
-          </button>
-        </form>
-      </section>
-
-      <!-- Tablero -->
-      <section id="appView" hidden>
-        <div class="dash-head">
-          <div>
-            <p class="eyebrow">Resumen</p>
-            <h2>Tu operación</h2>
+    <!-- Panel -->
+    <div id="appView" hidden>
+      <header class="barra">
+        <div class="ancho">
+          <a class="marca" href="#inicio">
+            <img src="/tutorial-assets/marca.svg" alt="" />
+            <span>Enlace Perfecto</span>
+          </a>
+          <nav class="menu" aria-label="Secciones">
+            <a href="#inicio" data-nav="inicio">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" /></svg>
+              Inicio
+            </a>
+            <a href="#cobros" data-nav="cobros">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6M9 12h6" /></svg>
+              Cobros
+            </a>
+            <a href="#productos" data-nav="productos" data-owner>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8zM7.5 8.5h.01" /></svg>
+              Productos
+            </a>
+            <a href="#ajustes" data-nav="ajustes" data-owner>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" /></svg>
+              Ajustes
+            </a>
+          </nav>
+          <div class="cuenta">
+            <span id="negocioNombre"></span>
+            <select id="negocioSelect" aria-label="Negocio"></select>
+            <button id="logoutBtn" type="button">Salir</button>
           </div>
-          <p id="updatedAt" class="updated"></p>
         </div>
+      </header>
 
-        <div class="toolbar card">
-          <div class="toolbar-field grow">
-            <label for="negocioSelect">Negocio</label>
-            <select id="negocioSelect"></select>
+      <main>
+        <p id="panelError" class="error ancho" role="alert" hidden></p>
+
+        <section data-vista="inicio">
+          <div class="saldo">
+            <div class="ancho">
+              <div>
+                <h1>Cobrado hoy</h1>
+                <p id="cobradoHoy" class="saldo-monto">$0.00</p>
+                <p id="pagosHoy" class="saldo-detalle"></p>
+              </div>
+              <a class="saldo-pendiente" href="#cobros" data-ir-filtro="PENDIENTE">
+                <span>Por cobrar</span>
+                <strong id="porCobrar">$0.00</strong>
+                <span id="pendientesHoy"></span>
+              </a>
+            </div>
           </div>
-          <button id="refreshBtn" class="btn secondary" type="button">Actualizar</button>
-          <button id="logoutBtn" class="btn secondary" type="button">Salir</button>
-        </div>
 
-        <p id="panelError" class="error banner" role="alert" hidden></p>
+          <div class="ancho contenido">
+            <a id="avisoRevision" class="aviso" href="#cobros" hidden></a>
+            <a id="avisoProductos" class="aviso" href="#productos" hidden>
+              <strong>Agrega tu primer producto</strong>
+              <span>Sin productos, tus clientes no pueden pedir.</span>
+            </a>
 
-        <div class="stats" aria-label="Resumen de pedidos">
-          <article class="stat">
-            <span id="countPendiente" class="stat-num">0</span>
-            <span id="amountPendiente" class="stat-amount">$0</span>
-            <span>Por cobrar</span>
-          </article>
-          <article class="stat">
-            <span id="countPagado" class="stat-num">0</span>
-            <span id="amountPagado" class="stat-amount">$0</span>
-            <span>Pagados</span>
-          </article>
-          <article class="stat">
-            <span id="countListo" class="stat-num">0</span>
-            <span id="amountListo" class="stat-amount">$0</span>
-            <span>Listos</span>
-          </article>
-          <article class="stat">
-            <span id="countEntregado" class="stat-num">0</span>
-            <span id="amountEntregado" class="stat-amount">$0</span>
-            <span>Entregados</span>
-          </article>
-        </div>
+            <h2>Por preparar <span id="countPagado" class="cuenta-lista"></span></h2>
+            <div id="listaPagados" class="lista"></div>
 
-        <div class="filter-row" role="group" aria-label="Filtrar pedidos por estado">
-          <button class="filter-btn active" type="button" data-filtro="todos">Todos</button>
-          <button class="filter-btn" type="button" data-filtro="PAGADO">Pagados</button>
-          <button class="filter-btn" type="button" data-filtro="LISTO">Listos</button>
-          <button class="filter-btn" type="button" data-filtro="PENDIENTE">Por cobrar</button>
-          <button class="filter-btn" type="button" data-filtro="ENTREGADO">Entregados</button>
-        </div>
+            <h2>Por entregar <span id="countListo" class="cuenta-lista"></span></h2>
+            <div id="listaListos" class="lista"></div>
 
-        <section id="revisionSection" class="board-section card" hidden>
-          <h2>Pagos en revisión</h2>
-          <p class="section-hint">
-            Pey confirmó estos pagos, pero no cuadran con su pedido. Revísalos
-            antes de preparar o devolver.
-          </p>
-          <div id="listaRevision" class="pedido-list"></div>
+            <h2>Esperando pago <span id="countPendiente" class="cuenta-lista"></span></h2>
+            <div id="listaPendientes" class="lista"></div>
+          </div>
         </section>
 
-        <section class="board-section card" data-estado="PAGADO">
-          <h2>Pagados · por preparar</h2>
-          <div id="listaPagados" class="pedido-list"></div>
+        <section data-vista="cobros" hidden>
+          <div class="ancho contenido">
+            <h1>Cobros</h1>
+
+            <div id="revisionSection" class="revision" hidden>
+              <h2>Pagos en revisión</h2>
+              <p class="ayuda">
+                Pey los confirmó, pero no cuadran con su pedido. Revísalos antes
+                de preparar o devolver.
+              </p>
+              <div id="listaRevision" class="lista"></div>
+            </div>
+
+            <div class="filtros" role="group" aria-label="Filtrar cobros por estado">
+              <button type="button" data-filtro="todos" aria-pressed="true">Todos</button>
+              <button type="button" data-filtro="PENDIENTE" aria-pressed="false">Por cobrar</button>
+              <button type="button" data-filtro="PAGADO" aria-pressed="false">Pagados</button>
+              <button type="button" data-filtro="LISTO" aria-pressed="false">Listos</button>
+              <button type="button" data-filtro="ENTREGADO" aria-pressed="false">Entregados</button>
+              <button type="button" data-filtro="NO_COBRADO" aria-pressed="false">No cobrados</button>
+            </div>
+            <div id="movimientos"></div>
+            <p id="limiteCobros" class="ayuda" hidden>Se muestran los 100 pedidos más recientes.</p>
+          </div>
         </section>
 
-        <section class="board-section card" data-estado="LISTO">
-          <h2>Listos · para entregar</h2>
-          <div id="listaListos" class="pedido-list"></div>
+        <section data-vista="productos" hidden>
+          <div class="ancho contenido">
+            <h1>Productos</h1>
+            <div class="dos-columnas">
+              <div id="listaProductos" class="lista"></div>
+              <form id="productoForm" class="hoja" novalidate>
+                <h2 id="productoTitulo">Agregar producto</h2>
+                <label for="productoNombre">Nombre</label>
+                <input id="productoNombre" type="text" maxlength="150" required />
+                <label for="productoPrecio">Precio en pesos</label>
+                <input
+                  id="productoPrecio"
+                  type="text"
+                  inputmode="decimal"
+                  required
+                  placeholder="25.00"
+                />
+                <label for="productoSku">SKU del catálogo de WhatsApp</label>
+                <input
+                  id="productoSku"
+                  type="text"
+                  maxlength="64"
+                  aria-describedby="skuAyuda"
+                />
+                <p id="skuAyuda" class="ayuda">
+                  Debe ser igual al de tu catálogo para reconocer los pedidos.
+                </p>
+                <p id="productoError" class="error" role="alert" hidden></p>
+                <button id="productoBtn" class="btn primary" type="submit">Agregar producto</button>
+                <button id="productoCancelar" class="btn secondary" type="button" hidden>
+                  Cancelar edición
+                </button>
+              </form>
+            </div>
+          </div>
         </section>
 
-        <section class="board-section card" data-estado="PENDIENTE">
-          <h2>Pendientes de pago</h2>
-          <div id="listaPendientes" class="pedido-list"></div>
+        <section data-vista="ajustes" hidden>
+          <div class="ancho contenido">
+            <h1>Ajustes</h1>
+            <form id="conexionesForm" class="hoja" novalidate>
+              <h2>Conexiones</h2>
+              <label for="bankAccountId">ID de la cuenta Pey</label>
+              <input
+                id="bankAccountId"
+                type="text"
+                maxlength="64"
+                autocomplete="off"
+                aria-describedby="bankAyuda"
+              />
+              <p id="bankAyuda" class="ayuda">
+                Aquí llega el dinero. Cópialo de tu cuenta de cobro en portal.pey.mx.
+              </p>
+              <label for="whatsappId">ID del número de WhatsApp</label>
+              <input
+                id="whatsappId"
+                type="text"
+                maxlength="64"
+                autocomplete="off"
+                aria-describedby="whatsappAyuda"
+              />
+              <p id="whatsappAyuda" class="ayuda">
+                Es el identificador que da Meta, no tu número de teléfono.
+              </p>
+              <p id="conexionesError" class="error" role="alert" hidden></p>
+              <button id="conexionesBtn" class="btn primary" type="submit" disabled>
+                Guardar conexiones
+              </button>
+            </form>
+            <p class="pie"><a href="/tutorial">Ver cómo funciona</a></p>
+          </div>
         </section>
+      </main>
+    </div>
 
-        <section class="board-section card" data-estado="ENTREGADO">
-          <h2>Entregados recientes</h2>
-          <div id="listaEntregados" class="pedido-list"></div>
-        </section>
+    <p id="mensaje" class="mensaje" role="status"></p>
 
-        <section id="configuracion" class="board-section card" hidden>
-          <h2>Configuración</h2>
-          <p id="configMensaje" class="section-hint" role="status"></p>
-          <p id="configError" class="error" role="alert" hidden></p>
-
-          <h3>Productos</h3>
-          <div id="listaProductos" class="pedido-list"></div>
-
-          <form id="productoForm">
-            <h3 id="productoTitulo">Agregar producto</h3>
-            <label for="productoNombre">Nombre</label>
-            <input id="productoNombre" type="text" maxlength="150" required />
-            <label for="productoSku">SKU del catálogo de WhatsApp (opcional)</label>
-            <input id="productoSku" type="text" maxlength="64" />
-            <label for="productoPrecio">Precio en pesos</label>
-            <input
-              id="productoPrecio"
-              type="text"
-              inputmode="decimal"
-              required
-              placeholder="25.00"
-            />
-            <button id="productoBtn" class="btn primary action" type="submit">Agregar</button>
-            <button id="productoCancelar" class="btn secondary" type="button" hidden>
-              Cancelar edición
-            </button>
-          </form>
-
-          <form id="conexionesForm">
-            <h3>Conexiones</h3>
-            <label for="whatsappId">ID del número de WhatsApp</label>
-            <input id="whatsappId" type="text" maxlength="64" autocomplete="off" />
-            <label for="bankAccountId">ID de la cuenta Pey</label>
-            <input id="bankAccountId" type="text" maxlength="64" autocomplete="off" />
-            <button id="conexionesBtn" class="btn primary action" type="submit" disabled>Guardar conexiones</button>
-          </form>
-        </section>
-      </section>
-    </main>
-
-    <dialog id="qrDialog" class="card qr-dialog" aria-labelledby="qrTitulo">
+    <dialog id="qrDialog" aria-labelledby="qrTitulo">
       <h2 id="qrTitulo"></h2>
-      <p id="qrMonto" class="pedido-amount"></p>
-      <img id="qrImagen" alt="Código QR CoDi para pagar este pedido" />
-      <p>Escanéalo desde tu app bancaria.</p>
-      <button id="qrCerrar" class="btn secondary action" type="button">Cerrar</button>
+      <p id="qrMonto" class="qr-monto"></p>
+      <div id="qrCobro">
+        <img id="qrImagen" alt="Código QR CoDi para pagar este pedido" />
+        <p>Escanéalo desde la app de tu banco</p>
+        <p id="qrTiempo" class="qr-tiempo"></p>
+      </div>
+      <div id="qrFinal" class="qr-final" role="status"></div>
+      <button id="qrCerrar" class="btn secondary" type="button">Cerrar</button>
     </dialog>
 
-    <footer>
-      <p>Tu cliente pide y paga en WhatsApp · Tú gestionas aquí</p>
-    </footer>
-
-    <script src="/tutorial-assets/panel.js?v=4"></script>
+    <script src="/tutorial-assets/panel.js?v=5"></script>
   </body>
 </html>
