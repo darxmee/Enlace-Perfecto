@@ -199,6 +199,7 @@ class Pedido(Base):
             ondelete="RESTRICT",
         ),
         Index("ix_pedidos_estado_expira", "estado", "expira_en"),
+        Index("ix_pedidos_codi_qr_id", "codi_qr_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -217,7 +218,11 @@ class Pedido(Base):
     )
     expira_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     pagado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Respuesta de Pey al generar el QR: permite reenviar el QR, auditar y conciliar.
+    # Identificador del QR en Pey: liga el aviso de pago con el pedido.
+    codi_qr_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # PNG en base64, sin prefijo data:.
+    qr_imagen: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # En desuso: Pey no devuelve URL. Se conserva por los datos existentes.
     qr_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     pey_respuesta_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
@@ -278,6 +283,33 @@ class Transaccion(Base):
     )
 
     pedido: Mapped["Pedido"] = relationship("Pedido", back_populates="transacciones")
+
+
+# PAGOS FIRMADOS QUE NO CUADRAN CON UN PEDIDO: se conservan para revisarlos
+class PagoEnRevision(Base):
+    __tablename__ = "pagos_en_revision"
+    __table_args__ = (
+        UniqueConstraint("evento_id", name="uq_pago_revision_evento"),
+        Index("ix_pagos_revision_negocio_recibido", "negocio_id", "recibido_en"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Nulos cuando la referencia no corresponde a ningún pedido.
+    negocio_id: Mapped[int | None] = mapped_column(
+        ForeignKey("negocios.id", ondelete="RESTRICT"), nullable=True
+    )
+    pedido_id: Mapped[int | None] = mapped_column(
+        ForeignKey("pedidos.id", ondelete="RESTRICT"), nullable=True
+    )
+    num_ref: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Nulo cuando el monto del aviso es ilegible.
+    monto: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    transaction_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    evento_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    motivo: Mapped[str] = mapped_column(String(255), nullable=False)
+    recibido_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 # WEBHOOK PEY | META    

@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 import backend
 from enlace_perfecto.database import Base
-from enlace_perfecto.models import CuentaCobro, Negocio, Pedido, Producto, WebhookEvento
+from enlace_perfecto.models import CuentaCobro, Negocio, PagoEnRevision, Pedido, Producto, WebhookEvento
 
 
 def _ahora():
@@ -150,6 +150,14 @@ class TestBloque6Esquema(unittest.TestCase):
             with self.assertRaises(IntegrityError):
                 db.commit()
             db.rollback()
+
+    def test_pago_en_revision_evento_unico_y_datos_opcionales(self):
+        with self.Session() as db:
+            db.add(PagoEnRevision(num_ref="", motivo="referencia desconocida", evento_id="evt-1"))
+            db.commit()
+            db.add(PagoEnRevision(num_ref="1", motivo="otro", evento_id="evt-1"))
+            with self.assertRaises(IntegrityError):
+                db.commit()
 
     # --- folio/ref ---------------------------------------------------------
     def test_folio_y_ref_impredecible(self):
