@@ -144,10 +144,17 @@ class TestConfiguracionNegocio(unittest.TestCase):
                 self.assertEqual(respuesta.status_code, 400)
         self.assertIsNone(self._crear(nombre="Sin SKU", sku=" ")["sku"])
         self._crear()
-        for cambios in ({"sku": "T2"}, {"nombre": "Otro"}):
+        for cambios in ({"sku": "T2"}, {"nombre": "Otro"}, {"nombre": "TACO", "sku": "T3"}):
             with self.subTest(cambios=cambios):
                 respuesta = self._pedir("POST", "productos", self._producto(**cambios))
                 self.assertEqual(respuesta.status_code, 409)
+
+    def test_editar_puede_cambiar_mayusculas_del_mismo_producto(self):
+        producto = self._crear()
+        respuesta = self._pedir(
+            "PUT", f"productos/{producto['id']}", self._producto(nombre="TACO")
+        )
+        self.assertEqual(respuesta.status_code, 200)
 
     def test_cuerpo_que_no_es_objeto(self):
         for datos in ([], "x", None):

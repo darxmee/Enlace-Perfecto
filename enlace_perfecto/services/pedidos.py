@@ -230,7 +230,7 @@ def serializar_pedido(db, pedido: Pedido) -> dict:
         "estado": pedido.estado,
         "total": float(pedido.importe),
         "productos": productos_texto,
-        "tiene_qr": pedido.qr_imagen is not None,
+        "tiene_qr": pedido.tiene_qr,
         "creado": pedido.creado_en.isoformat() if pedido.creado_en else None,
         "pagado": pedido.pagado_en.isoformat() if pedido.pagado_en else None,
         "segundos_restantes": restantes,
@@ -439,6 +439,10 @@ def marcar_como_pagado(
 ):
     """Aplica un pago con firma ya validada; si no cuadra, lo deja en revisión."""
     monto_pagado = _leer_monto(monto_raw)
+    # Límites de las columnas: un texto más largo no debe impedir guardar el pago.
+    num_ref = num_ref[:100]
+    transaction_id = transaction_id and transaction_id[:120]
+    evento_webhook_id = evento_webhook_id and evento_webhook_id[:160]
 
     with session_factory() as db:
         # Bloquear el pedido antes de buscar duplicados: dos avisos
@@ -638,7 +642,9 @@ def crear_orden_y_cobrar(
         imagen = None
         if isinstance(respuesta_pey, dict):
             imagen = imagen_del_qr(respuesta_pey)
-            pedido.codi_qr_id = respuesta_pey.get("id")
+            codi_qr_id = str(respuesta_pey.get("id") or "")
+            # Si no cabe en la columna, el aviso se liga por num_ref.
+            pedido.codi_qr_id = codi_qr_id if 0 < len(codi_qr_id) <= 64 else None
         sin_qr = imagen is None and not (
             isinstance(respuesta_pey, dict)
             and (respuesta_pey.get("simulado") or respuesta_pey.get("error_transitorio"))

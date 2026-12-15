@@ -30,6 +30,7 @@ services:
       PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:-whsec_ZW5sYWNlLXBlcmZlY3RvLXNvbG8tZGVzYXJyb2xsbyE=}
       MODO_SIMULADO: ${MODO_SIMULADO:-false}
       PEY_URL_COBRO: ${PEY_URL_COBRO:-https://api.pey.mx/codi/qr}
+      VIGENCIA_SEGUNDOS: ${VIGENCIA_SEGUNDOS:-600}
       WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
@@ -39,7 +40,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "${APP_PORT:-5050}:5000"
+      - "127.0.0.1:${APP_PORT:-5050}:5000"
 
 volumes:
   enlace_pgdata:

@@ -58,6 +58,7 @@ const els = {
   productoBtn: document.getElementById("productoBtn"),
   productoCancelar: document.getElementById("productoCancelar"),
   conexionesForm: document.getElementById("conexionesForm"),
+  conexionesBtn: document.getElementById("conexionesBtn"),
   whatsappId: document.getElementById("whatsappId"),
   bankAccountId: document.getElementById("bankAccountId"),
   qrDialog: document.getElementById("qrDialog"),
@@ -125,7 +126,6 @@ function mostrarAuth(esRegistro) {
 }
 
 function mostrarLogin(mensaje) {
-  els.qrDialog.close();
   els.loginView.hidden = false;
   els.appView.hidden = true;
   mostrarAuth(false);
@@ -141,10 +141,27 @@ function mostrarPanel() {
   mostrarError(els.panelError, "");
 }
 
+// Quita de pantalla todo lo del negocio actual antes de cargar otro o salir.
+function limpiarNegocio() {
+  els.qrDialog.close();
+  els.qrImagen.removeAttribute("src");
+  renderizar([]);
+  els.updatedAt.textContent = "";
+  els.revisionSection.hidden = true;
+  els.listaRevision.replaceChildren();
+  els.configuracion.hidden = true;
+  els.listaProductos.replaceChildren();
+  els.conexionesForm.reset();
+  els.conexionesBtn.disabled = true;
+  editarProducto(null);
+  mensajeConfig("");
+}
+
 function cerrarSesion(mensaje) {
   estado.token = "";
   estado.negocioId = null;
   estado.negocios = [];
+  limpiarNegocio();
   sessionStorage.removeItem("enlace_token");
   sessionStorage.removeItem("enlace_negocio_id");
   mostrarLogin(mensaje);
@@ -187,9 +204,11 @@ function botonQr(pedido) {
   boton.className = "btn primary action";
   boton.textContent = "Ver QR";
   boton.addEventListener("click", async () => {
+    const negocioId = estado.negocioId;
     boton.disabled = true;
     try {
       const { imagen } = await api(`/api/pedidos/${pedido.id}/qr`);
+      if (negocioId !== estado.negocioId) return;
       estado.qrPedidoId = pedido.id;
       els.qrTitulo.textContent = `Pedido ${pedido.folio}`;
       els.qrMonto.textContent = formatoMoneda.format(pedido.total || 0);
@@ -439,16 +458,14 @@ async function cargarConfiguracion() {
   const negocio = estado.negocios.find((n) => n.id === estado.negocioId);
   const esOwner = Boolean(negocio && negocio.rol === "OWNER");
   els.configuracion.hidden = !esOwner;
-  mensajeConfig("");
-  editarProducto(null);
-  els.conexionesForm.reset();
-  els.listaProductos.replaceChildren();
   if (!esOwner) return;
   try {
     const config = await leerConfiguracion();
     if (!config) return;
     els.whatsappId.value = config.whatsapp_phone_number_id || "";
     els.bankAccountId.value = config.bank_account_id || "";
+    // Sin los valores actuales, guardar borraría las conexiones.
+    els.conexionesBtn.disabled = false;
   } catch (error) {
     mensajeConfig("", error.message);
   }
@@ -551,6 +568,7 @@ els.negocioSelect.addEventListener("change", async () => {
   if (estado.negocioId) {
     sessionStorage.setItem("enlace_negocio_id", String(estado.negocioId));
   }
+  limpiarNegocio();
   try {
     await Promise.all([cargarPedidos(), cargarConfiguracion()]);
   } catch (error) {
@@ -583,7 +601,7 @@ els.productoCancelar.addEventListener("click", () => editarProducto(null));
 els.conexionesForm.addEventListener("submit", async (evento) => {
   evento.preventDefault();
   await guardarConfig(
-    evento.submitter,
+    els.conexionesBtn,
     "configuracion",
     "PUT",
     {

@@ -156,6 +156,12 @@ class TestPagosEnRevision(unittest.TestCase):
         self.assertEqual(pago.num_ref, "7654321")
         self.assertEqual(self.textos, [])
 
+    def test_textos_demasiado_largos_se_conservan_recortados(self):
+        for _ in range(2):
+            self.assertFalse(self._pagar(ref="9" * 300, tx="t" * 300, evento="e" * 300)[0])
+        pago, = self._revision()
+        self.assertEqual(len(pago.num_ref), 100)
+
     def test_mismo_aviso_dos_veces(self):
         self._pedido("EXPIRADA")
         self._pagar()

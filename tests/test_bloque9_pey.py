@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import requests
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 
 import backend
@@ -24,6 +24,8 @@ class TestContratoPey(unittest.TestCase):
     def test_imagen_del_qr(self):
         self.assertEqual(imagen_del_qr({"qrImage": PNG}), PNG)
         self.assertEqual(imagen_del_qr({"qrImage": "data:image/png;base64," + PNG}), PNG)
+        con_saltos = "data:image/png;charset=utf-8;base64," + PNG[:8] + "\r\n" + PNG[8:]
+        self.assertEqual(imagen_del_qr({"qrImage": con_saltos}), PNG)
         gif = base64.b64encode(b"GIF89a").decode()
         for malo in (None, "", "no-base64", "ñ", 5, gif):
             with self.subTest(malo=malo):
@@ -57,6 +59,12 @@ class TestContratoPey(unittest.TestCase):
         self.assertEqual(
             leer_datos_del_pago(evento, {"webhook-id": "evt-1"}),
             ("0034567", 150, "01M3QR8H", "evt-1", "35a13c183a"),
+        )
+
+    def test_identificadores_numericos_se_leen_como_texto(self):
+        evento = {"amount": 1, "numRef": 1234567, "codiQrId": 35, "transactionId": 99}
+        self.assertEqual(
+            leer_datos_del_pago(evento, {"webhook-id": "e"}), ("1234567", 1, "99", "e", "35")
         )
 
     def test_monto_cero_no_se_pierde(self):
@@ -216,6 +224,24 @@ class TestCobroPeyBD(unittest.TestCase):
                 with self.Session() as db:
                     estado = db.scalar(select(Pedido.estado).order_by(Pedido.id.desc()))
                 self.assertEqual(estado, "CANCELADA")
+
+    def test_listar_no_lee_la_imagen(self):
+        self._crear({"id": "qr-1", "qrImage": PNG})
+        with self.Session() as db:
+            pedido = db.scalar(select(Pedido))
+            self.assertIs(backend._serializar_pedido(db, pedido)["tiene_qr"], True)
+            self.assertIn("qr_imagen", inspect(pedido).unloaded)
+
+    def test_id_de_qr_numerico_o_muy_largo(self):
+        for recibido, guardado in ((35, "35"), ("x" * 65, None)):
+            with self.subTest(recibido=recibido):
+                _, _, motivo = self._crear({"id": recibido, "qrImage": PNG})
+                self.assertEqual(motivo, "ok")
+                with self.Session() as db:
+                    self.assertEqual(
+                        db.scalar(select(Pedido.codi_qr_id).order_by(Pedido.id.desc())),
+                        guardado,
+                    )
 
     def test_simulado_no_exige_imagen(self):
         resultado, _, _ = self._crear({"simulado": True})

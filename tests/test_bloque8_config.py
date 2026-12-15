@@ -67,6 +67,10 @@ class TestBloque8ConfigProduccion(unittest.TestCase):
         resultado = _importar_database({"FLASK_ENV": "development"})
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
 
+    def test_errores_de_bd_no_muestran_parametros(self):
+        from enlace_perfecto.database import engine
+        self.assertTrue(engine.hide_parameters)
+
     def test_vigencia_minima_de_pey(self):
         env = {"VIGENCIA_SEGUNDOS": "300", "MODO_SIMULADO": "false"}
         con_llave = _importar_database({**env, "PEY_API_KEY": "llave"}, "configuracion")

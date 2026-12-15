@@ -63,6 +63,10 @@ def pedir_cobro_codi(
         return None
 
 
+def _texto(valor) -> str | None:
+    return str(valor) if valor else None
+
+
 def leer_datos_del_pago(evento: dict, cabeceras: dict):
     # Contrato: https://docs.pey.mx/docs/webhooks/codi/qr/
     datos = evento.get("data", evento)
@@ -78,7 +82,7 @@ def leer_datos_del_pago(evento: dict, cabeceras: dict):
     return (
         num_ref,
         monto,
-        tx_id,
-        str(evento_id) if evento_id else None,
-        datos.get("codiQrId"),
+        _texto(tx_id),
+        _texto(evento_id),
+        _texto(datos.get("codiQrId")),
     )

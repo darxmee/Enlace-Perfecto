@@ -74,6 +74,7 @@ if ES_PRODUCCION and DB_ECHO:
 engine = create_engine(
     DATABASE_URL,
     echo=DB_ECHO,
+    hide_parameters=True,  # los errores llegan a los logs: sin teléfonos ni QR
     pool_pre_ping=True,  # reconecta si se cerró una conexión inactiva
 )
 

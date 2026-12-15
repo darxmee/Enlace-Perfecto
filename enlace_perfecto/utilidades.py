@@ -42,7 +42,9 @@ def imagen_del_qr(respuesta_pey: dict) -> str | None:
     valor = respuesta_pey.get("qrImage")
     if not isinstance(valor, str):
         return None
-    valor = valor.removeprefix("data:image/png;base64,")
+    if valor.startswith("data:image/png"):
+        valor = valor.partition(",")[2]
+    valor = "".join(valor.split())
     try:
         png = base64.b64decode(valor, validate=True)
     except ValueError:

@@ -16,7 +16,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from .database import Base
 
@@ -221,7 +221,9 @@ class Pedido(Base):
     # Identificador del QR en Pey: liga el aviso de pago con el pedido.
     codi_qr_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # PNG en base64, sin prefijo data:.
-    qr_imagen: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Diferida: el tablero se refresca cada 10 s y solo necesita saber si existe.
+    qr_imagen: Mapped[str | None] = mapped_column(Text, nullable=True, deferred=True)
+    tiene_qr: Mapped[bool] = column_property(qr_imagen.is_not(None))
     # En desuso: Pey no devuelve URL. Se conserva por los datos existentes.
     qr_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     pey_respuesta_json: Mapped[str | None] = mapped_column(Text, nullable=True)

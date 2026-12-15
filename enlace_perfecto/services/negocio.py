@@ -108,15 +108,26 @@ def guardar_producto(
     with session_factory() as db:
         if producto_id is None:
             producto = Producto(negocio_id=negocio_id)
-            db.add(producto)
         else:
             producto = db.get(Producto, producto_id)
             if producto is None or producto.negocio_id != negocio_id:
                 return None
+        # Los pedidos buscan el nombre sin distinguir mayúsculas: dos nombres
+        # así de parecidos cobrarían el precio equivocado.
+        otros = db.scalars(
+            select(Producto.nombre).where(
+                Producto.negocio_id == negocio_id, Producto.id != producto_id
+            )
+            if producto_id is not None
+            else select(Producto.nombre).where(Producto.negocio_id == negocio_id)
+        )
+        if nombre.lower() in {otro.strip().lower() for otro in otros}:
+            raise Conflicto("Ya tienes un producto con ese nombre")
         producto.nombre = nombre
         producto.sku = sku
         producto.precio = Decimal(precio)
         producto.activo = activo
+        db.add(producto)
         try:
             db.commit()
         except IntegrityError as error:
