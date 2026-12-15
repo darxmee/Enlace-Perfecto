@@ -45,6 +45,8 @@ if ES_PRODUCCION and not AUTH_TOKEN_SECRET:
     raise RuntimeError("AUTH_TOKEN_SECRET o SECRET_KEY es requerido en producción")
 
 VIGENCIA_SEGUNDOS = int(os.getenv("VIGENCIA_SEGUNDOS", "600"))
+if PEY_API_KEY and VIGENCIA_SEGUNDOS < 360:
+    raise RuntimeError("VIGENCIA_SEGUNDOS debe ser de al menos 360: es el mínimo que acepta Pey")
 # Tiempo para que el cliente confirme el carrito mostrado por WhatsApp.
 CART_TTL_SECONDS = int(os.getenv("CART_TTL_SECONDS", str(VIGENCIA_SEGUNDOS)))
 

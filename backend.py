@@ -64,7 +64,6 @@ from enlace_perfecto.logging_config import enmascarar_ref as _enmascarar_ref
 from enlace_perfecto.rate_limit import decorador_limite_tasa, env_int
 from enlace_perfecto.utilidades import firma_whatsapp_valida as _firma_whatsapp_valida
 from enlace_perfecto.utilidades import parse_id as _parse_id
-from enlace_perfecto.utilidades import sacar_url_del_qr
 from enlace_perfecto.utilidades import serializar_respuesta_pey as _serializar_respuesta_pey
 from enlace_perfecto.clients.pey import leer_datos_del_pago
 from enlace_perfecto.utilidades import texto_resumen
@@ -282,6 +281,7 @@ def marcar_como_pagado(
     transaction_id: str | None = None,
     evento_webhook_id: str | None = None,
     payload_raw: str | None = None,
+    codi_qr_id: str | None = None,
 ):
     return pedidos_service.marcar_como_pagado(
         SessionLocal,
@@ -290,6 +290,7 @@ def marcar_como_pagado(
         transaction_id=transaction_id,
         evento_webhook_id=evento_webhook_id,
         payload_raw=payload_raw,
+        codi_qr_id=codi_qr_id,
         enviar_texto_fn=enviar_texto,
     )
 
@@ -314,8 +315,8 @@ def revisar_expiraciones():
     return pedidos_service.revisar_expiraciones(SessionLocal, enviar_texto)
 
 
-def _serializar_pedido(db, pedido: Pedido, qr_url: str | None = None) -> dict:
-    return pedidos_service.serializar_pedido(db, pedido, qr_url=qr_url)
+def _serializar_pedido(db, pedido: Pedido) -> dict:
+    return pedidos_service.serializar_pedido(db, pedido)
 
 
 def avisar_cobro_al_cliente(pedido_dict: dict):
@@ -464,13 +465,14 @@ def recibir_webhook_pey():
     if tipo_evento != "codi.qr.payment_received":
         return "Evento ignorado", 200
 
-    num_ref, monto, tx_id, evento_id = leer_datos_del_pago(evento, cabeceras)
+    num_ref, monto, tx_id, evento_id, codi_qr_id = leer_datos_del_pago(evento, cabeceras)
     pagado, motivo = marcar_como_pagado(
         num_ref=num_ref,
         monto_raw=monto,
         transaction_id=tx_id,
         evento_webhook_id=evento_id,
         payload_raw=cuerpo_crudo.decode("utf-8", errors="replace"),
+        codi_qr_id=codi_qr_id,
     )
     logger.info(
         "webhook_pey resultado=%s ref=%s",

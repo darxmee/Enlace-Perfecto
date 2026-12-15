@@ -1,0 +1,185 @@
+import base64
+import os
+import unittest
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest import mock
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+import backend
+from enlace_perfecto.clients.pey import leer_datos_del_pago
+from enlace_perfecto.database import Base
+from enlace_perfecto.models import CuentaCobro, Negocio, Pedido, Producto
+from enlace_perfecto.utilidades import imagen_del_qr
+
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x").decode()
+TELEFONO = "5219990000000"
+
+
+class TestContratoPey(unittest.TestCase):
+    def test_imagen_del_qr(self):
+        self.assertEqual(imagen_del_qr({"qrImage": PNG}), PNG)
+        self.assertEqual(imagen_del_qr({"qrImage": "data:image/png;base64," + PNG}), PNG)
+        gif = base64.b64encode(b"GIF89a").decode()
+        for malo in (None, "", "no-base64", "ñ", 5, gif):
+            with self.subTest(malo=malo):
+                self.assertIsNone(imagen_del_qr({"qrImage": malo}))
+
+    def test_solicitud_cumple_el_contrato(self):
+        pedido = SimpleNamespace(
+            importe=Decimal("150.00"), folio="F" * 60, num_ref="1234567"
+        )
+        with (
+            mock.patch.object(backend, "PEY_API_KEY", "llave"),
+            mock.patch.object(backend, "MODO_SIMULADO", False),
+            mock.patch.object(backend, "VIGENCIA_SEGUNDOS", 600),
+            mock.patch("requests.post") as post,
+        ):
+            post.return_value.json.return_value = {"id": "qr-1"}
+            backend.pedir_cobro_codi(pedido, "bank-1")
+        enviado = post.call_args.kwargs["json"]
+        self.assertIs(enviado["generateImage"], True)
+        self.assertLessEqual(len(enviado["concept"]), 40)
+        self.assertEqual(enviado["expiration"], 600)
+        self.assertEqual(enviado["amount"], 150.0)
+        self.assertEqual(enviado["numRef"], "1234567")
+        self.assertEqual(enviado["bankAccountId"], "bank-1")
+
+    def test_lee_el_aviso_documentado(self):
+        evento = {
+            "type": "codi.qr.payment_received", "amount": 150, "numRef": "0034567",
+            "codiQrId": "35a13c183a", "transactionId": "01M3QR8H",
+        }
+        self.assertEqual(
+            leer_datos_del_pago(evento, {"webhook-id": "evt-1"}),
+            ("0034567", 150, "01M3QR8H", "evt-1", "35a13c183a"),
+        )
+
+    def test_monto_cero_no_se_pierde(self):
+        self.assertEqual(leer_datos_del_pago({"amount": 0}, {})[1], 0)
+
+
+@unittest.skipUnless(
+    os.getenv("TEST_DATABASE_URL"),
+    "Configura TEST_DATABASE_URL apuntando a una BD PostgreSQL desechable (*test*)",
+)
+class TestCobroPeyBD(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = create_engine(os.environ["TEST_DATABASE_URL"])
+        db_name = (cls.engine.url.database or "").lower()
+        if "test" not in db_name:
+            raise unittest.SkipTest(f"BD no es de pruebas: {db_name!r}")
+        cls.Session = sessionmaker(bind=cls.engine, expire_on_commit=False)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.engine.dispose()
+
+    def setUp(self):
+        Base.metadata.drop_all(self.engine)
+        Base.metadata.create_all(self.engine)
+        self.textos = []
+        for nombre, valor in (
+            ("SessionLocal", self.Session),
+            ("MODO_SIMULADO", False),
+            ("enviar_texto", lambda tel, msg: self.textos.append((tel, msg))),
+        ):
+            parche = mock.patch.object(backend, nombre, valor)
+            parche.start()
+            self.addCleanup(parche.stop)
+        with self.Session() as db:
+            negocio = Negocio(nombre="Uno", nombre_normalizado="uno", activo=True)
+            db.add(negocio)
+            db.flush()
+            db.add(CuentaCobro(
+                negocio_id=negocio.id, bank_account_id="bank-1", estado="ACTIVE"
+            ))
+            producto = Producto(
+                negocio_id=negocio.id, nombre="Taco", precio=Decimal("50.00"), activo=True
+            )
+            db.add(producto)
+            db.commit()
+            self.negocio_id, self.producto_id = negocio.id, producto.id
+
+    def _crear(self, respuesta):
+        with mock.patch.object(backend, "pedir_cobro_codi", lambda pedido, bank: respuesta):
+            return backend.crear_orden_y_cobrar(
+                self.negocio_id, TELEFONO,
+                [{"producto_id": self.producto_id, "cantidad": 1,
+                  "precio_unitario": Decimal("50.00")}],
+                Decimal("50.00"),
+            )
+
+    def _pedido(self, folio, num_ref, codi_qr_id):
+        ahora = datetime.now(timezone.utc)
+        with self.Session() as db:
+            pedido = Pedido(
+                negocio_id=self.negocio_id, folio=folio, num_ref=num_ref,
+                codi_qr_id=codi_qr_id, telefono_cliente=TELEFONO,
+                importe=Decimal("50.00"), estado="PENDIENTE", creado_en=ahora,
+                expira_en=ahora + timedelta(minutes=5),
+            )
+            db.add(pedido)
+            db.commit()
+            return pedido.id
+
+    def _estado(self, pedido_id):
+        with self.Session() as db:
+            return db.get(Pedido, pedido_id).estado
+
+    def test_crear_orden_guarda_qr(self):
+        resultado, _, motivo = self._crear(
+            {"id": "qr-1", "qrString": "codi", "qrImage": PNG}
+        )
+        self.assertEqual(motivo, "ok")
+        self.assertIs(resultado["tiene_qr"], True)
+        self.assertEqual(resultado["qr_imagen"], PNG)
+        with self.Session() as db:
+            pedido = db.scalar(select(Pedido))
+            self.assertEqual(pedido.codi_qr_id, "qr-1")
+            self.assertEqual(pedido.qr_imagen, PNG)
+            self.assertNotIn(PNG, pedido.pey_respuesta_json)
+            self.assertIn("qr-1", pedido.pey_respuesta_json)
+            self.assertNotIn("qr_imagen", backend._serializar_pedido(db, pedido))
+
+    def test_respuesta_sin_imagen_cancela(self):
+        for respuesta in ({"id": "qr-1", "qrImage": None}, []):
+            with self.subTest(respuesta=respuesta):
+                _, respuesta_pey, _ = self._crear(respuesta)
+                self.assertIsNone(respuesta_pey)
+                with self.Session() as db:
+                    estado = db.scalar(select(Pedido.estado).order_by(Pedido.id.desc()))
+                self.assertEqual(estado, "CANCELADA")
+
+    def test_simulado_no_exige_imagen(self):
+        resultado, _, _ = self._crear({"simulado": True})
+        self.assertEqual(resultado["estado"], "PENDIENTE")
+        self.assertIs(resultado["tiene_qr"], False)
+
+    def test_busca_primero_por_codi_qr_id(self):
+        dueno = self._pedido("A", "1111111", "qr-a")
+        otro = self._pedido("B", "2222222", "qr-b")
+        ok, motivo = backend.marcar_como_pagado(
+            "2222222", "50.00", transaction_id="tx", evento_webhook_id="e",
+            codi_qr_id="qr-a",
+        )
+        self.assertTrue(ok, motivo)
+        self.assertEqual(self._estado(dueno), "PAGADO")
+        self.assertEqual(self._estado(otro), "PENDIENTE")
+
+    def test_qr_distinto_no_paga(self):
+        pedido_id = self._pedido("A", "1111111", "qr-a")
+        ok, _ = backend.marcar_como_pagado(
+            "1111111", "50.00", transaction_id="tx", evento_webhook_id="e",
+            codi_qr_id="qr-desconocido",
+        )
+        self.assertFalse(ok)
+        self.assertEqual(self._estado(pedido_id), "PENDIENTE")
+
+
+if __name__ == "__main__":
+    unittest.main()

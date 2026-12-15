@@ -11,7 +11,7 @@ import backend
 RAIZ = Path(__file__).resolve().parents[1]
 
 
-def _importar_database(env_extra):
+def _importar_database(env_extra, modulo="database"):
     env = os.environ.copy()
     # Aislar de un .env local: load_dotenv() no sobrescribe lo ya presente.
     env["DATABASE_URL"] = ""
@@ -20,7 +20,7 @@ def _importar_database(env_extra):
     env["FLASK_ENV"] = "development"
     env.update(env_extra)
     return subprocess.run(
-        [sys.executable, "-c", "import enlace_perfecto.database; print('ok')"],
+        [sys.executable, "-c", f"import enlace_perfecto.{modulo}; print('ok')"],
         cwd=RAIZ,
         env=env,
         capture_output=True,
@@ -66,6 +66,15 @@ class TestBloque8ConfigProduccion(unittest.TestCase):
     def test_desarrollo_no_exige_ssl(self):
         resultado = _importar_database({"FLASK_ENV": "development"})
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
+
+    def test_vigencia_minima_de_pey(self):
+        env = {"VIGENCIA_SEGUNDOS": "300", "MODO_SIMULADO": "false"}
+        con_llave = _importar_database({**env, "PEY_API_KEY": "llave"}, "configuracion")
+        self.assertNotEqual(con_llave.returncode, 0)
+        self.assertIn("360", con_llave.stderr)
+
+        sin_llave = _importar_database({**env, "PEY_API_KEY": ""}, "configuracion")
+        self.assertEqual(sin_llave.returncode, 0, sin_llave.stderr)
 
 
 class TestBloque8Logging(unittest.TestCase):

@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import os
 import unittest
@@ -11,6 +12,9 @@ from sqlalchemy.orm import sessionmaker
 import backend
 from enlace_perfecto.database import Base
 from enlace_perfecto.models import CuentaCobro, Negocio, PagoEnRevision, Pedido, Producto, WebhookEvento
+
+
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x").decode()
 
 
 def _ahora():
@@ -172,7 +176,7 @@ class TestBloque6Esquema(unittest.TestCase):
             folio2, ref2 = backend._generar_folio_y_ref(db, neg)
 
         self.assertNotEqual(folio1, folio2)
-        self.assertEqual(len(ref1), 12)
+        self.assertEqual(len(ref1), 7)
         self.assertTrue(ref1.isdigit())
         self.assertNotEqual(ref1, ref2)
 
@@ -190,7 +194,7 @@ class TestBloque6Esquema(unittest.TestCase):
         ])
         backend._generar_folio_y_ref = lambda db, nid: next(respuestas_generador)
         backend.pedir_cobro_codi = lambda pedido, bank: {
-            "qr_url": "https://pey.example/qr.png", "id": "pey-123",
+            "qrImage": PNG, "id": "pey-123",
         }
         backend.MODO_SIMULADO = False
         try:
@@ -206,10 +210,10 @@ class TestBloque6Esquema(unittest.TestCase):
 
         self.assertEqual(respuesta.get("id"), "pey-123", motivo)
         self.assertEqual(pedido_dict["folio"], f"EP-{neg}-0002")
-        self.assertEqual(pedido_dict["qr_url"], "https://pey.example/qr.png")
+        self.assertIs(pedido_dict["tiene_qr"], True)
         with self.Session() as db:
             pedido = db.scalar(select(Pedido).where(Pedido.folio == f"EP-{neg}-0002"))
-            self.assertEqual(pedido.qr_url, "https://pey.example/qr.png")
+            self.assertEqual(pedido.qr_imagen, PNG)
             self.assertIn("pey-123", pedido.pey_respuesta_json)
 
     # --- payload -----------------------------------------------------------

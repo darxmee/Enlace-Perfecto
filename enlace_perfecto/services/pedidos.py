@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from ..utilidades import sacar_url_del_qr, serializar_respuesta_pey
+from ..utilidades import imagen_del_qr, serializar_respuesta_pey
 from ..models import (
     CuentaCobro,
     Membresia,
@@ -151,11 +151,11 @@ def generar_folio_y_ref(db, negocio_id: int) -> tuple[str, str]:
     ) + 1
     folio = f"EP-{negocio_id}-{conteo:04d}"
 
-    # Referencia numérica pero impredecible (12 dígitos); la unicidad final
+    # Pey acepta hasta 7 dígitos. Referencia impredecible; la unicidad final
     # la impone la BD y los choques se reintentan al insertar el pedido.
     num_ref = ""
     for _ in range(20):
-        num_ref = str(100_000_000_000 + secrets.randbelow(900_000_000_000))
+        num_ref = str(1_000_000 + secrets.randbelow(9_000_000))
         if db.scalar(select(Pedido.id).where(Pedido.num_ref == num_ref)) is None:
             break
 
@@ -200,7 +200,7 @@ def revisar_expiraciones(session_factory, enviar_texto_fn):
         enviar_texto_fn(telefono, f"⌛ El cobro del pedido {folio} expiró. Si aún lo quieres, envía tu pedido de nuevo.")
 
 
-def serializar_pedido(db, pedido: Pedido, qr_url: str | None = None) -> dict:
+def serializar_pedido(db, pedido: Pedido) -> dict:
     items = db.scalars(
         select(PedidoItem).where(PedidoItem.pedido_id == pedido.id)
     ).all()
@@ -224,7 +224,7 @@ def serializar_pedido(db, pedido: Pedido, qr_url: str | None = None) -> dict:
         "estado": pedido.estado,
         "total": float(pedido.importe),
         "productos": productos_texto,
-        "qr_url": qr_url if qr_url is not None else pedido.qr_url,
+        "tiene_qr": pedido.qr_imagen is not None,
         "creado": pedido.creado_en.strftime("%H:%M:%S") if pedido.creado_en else None,
         "pagado": pedido.pagado_en.strftime("%H:%M:%S") if pedido.pagado_en else None,
         "segundos_restantes": restantes,
@@ -244,8 +244,8 @@ def avisar_cobro_al_cliente(
         f"Total: ${pedido_dict['total']:.2f} MXN.\n"
         f"Tienes {minutos} minutos para pagar con CoDi desde tu app bancaria."
     )
-    if pedido_dict.get("qr_url"):
-        enviar_imagen_fn(pedido_dict["telefono"], pedido_dict["qr_url"], mensaje)
+    if pedido_dict.get("qr_imagen"):
+        enviar_imagen_fn(pedido_dict["telefono"], pedido_dict["qr_imagen"], mensaje)
     else:
         enviar_texto_fn(pedido_dict["telefono"], mensaje + "\nRevisa la notificación CoDi en tu banca móvil.")
 
@@ -357,6 +357,7 @@ def marcar_como_pagado(
     transaction_id: str | None = None,
     evento_webhook_id: str | None = None,
     payload_raw: str | None = None,
+    codi_qr_id: str | None = None,
     *,
     enviar_texto_fn,
 ):
@@ -395,14 +396,24 @@ def marcar_como_pagado(
                 db.rollback()
                 return False, "evento repetido por concurrencia"
 
-        pedido = db.scalar(
-            select(Pedido).where(Pedido.num_ref == num_ref).with_for_update()
-        )
+        pedido = None
+        if codi_qr_id:
+            pedido = db.scalar(
+                select(Pedido).where(Pedido.codi_qr_id == codi_qr_id).with_for_update()
+            )
+        if pedido is None:
+            pedido = db.scalar(
+                select(Pedido).where(Pedido.num_ref == num_ref).with_for_update()
+            )
         if pedido is None:
             # No persistir el evento: si el pedido aparece después, el
             # reintento del webhook debe poder procesarse.
             db.rollback()
             return False, "no existe un pedido con esa referencia"
+
+        if codi_qr_id and pedido.codi_qr_id and pedido.codi_qr_id != codi_qr_id:
+            db.rollback()
+            return False, "el QR pagado no corresponde al pedido"
 
         if pedido.estado != ESTADO_PENDIENTE:
             db.rollback()
@@ -535,7 +546,14 @@ def crear_orden_y_cobrar(
                     return None, None, "No se pudo asignar un folio único; intenta de nuevo"
 
         respuesta_pey = pedir_cobro_fn(pedido, bank_account_id)
-        qr_url = sacar_url_del_qr(respuesta_pey) if isinstance(respuesta_pey, dict) else None
+        imagen = None
+        if isinstance(respuesta_pey, dict):
+            imagen = imagen_del_qr(respuesta_pey)
+            pedido.codi_qr_id = respuesta_pey.get("id")
+        sin_qr = imagen is None and not (
+            isinstance(respuesta_pey, dict)
+            and (respuesta_pey.get("simulado") or respuesta_pey.get("error_transitorio"))
+        )
 
         if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
             registrar_evento_pedido(
@@ -548,12 +566,13 @@ def crear_orden_y_cobrar(
             db.commit()
             db.refresh(pedido)
             return (
-                serializar_pedido(db, pedido, qr_url=None),
+                serializar_pedido(db, pedido),
                 respuesta_pey,
                 "Cobro en revisión: no se pudo confirmar la creación del QR",
             )
 
-        if respuesta_pey is None:
+        # Sin imagen nadie puede ver ni pagar el QR: se cancela igual que un error.
+        if sin_qr:
             anterior = pedido.estado
             pedido.estado = ESTADO_CANCELADA
             registrar_evento_pedido(
@@ -567,8 +586,10 @@ def crear_orden_y_cobrar(
             db.refresh(pedido)
             return pedido, None, "No se pudo generar el cobro en Pey"
 
-        pedido.qr_url = qr_url
-        pedido.pey_respuesta_json = serializar_respuesta_pey(respuesta_pey)
+        pedido.qr_imagen = imagen
+        pedido.pey_respuesta_json = serializar_respuesta_pey(
+            {k: v for k, v in respuesta_pey.items() if k != "qrImage"}
+        )
         db.commit()
         db.refresh(pedido)
-        return serializar_pedido(db, pedido, qr_url=qr_url), respuesta_pey, "ok"
+        return {**serializar_pedido(db, pedido), "qr_imagen": imagen}, respuesta_pey, "ok"

@@ -1,5 +1,6 @@
 """Helpers puros, sin dependencias de Flask ni de configuración global."""
 
+import base64
 import hashlib
 import hmac
 import json
@@ -36,13 +37,17 @@ def firma_whatsapp_valida(
     return hmac.compare_digest(esperada, firma_recibida)
 
 
-def sacar_url_del_qr(respuesta_pey: dict) -> str | None:
-    # REVISAR CON RESPUESTA REAL DE PEY: Deja solo la llave exacta que devuelva Pey.
-    for nombre in ("qr_url", "qrUrl", "qrImageUrl", "qr", "imageUrl", "url"):
-        valor = respuesta_pey.get(nombre)
-        if isinstance(valor, str) and valor.startswith("https://"):
-            return valor
-    return None
+def imagen_del_qr(respuesta_pey: dict) -> str | None:
+    """PNG en base64 (sin prefijo `data:`) del QR creado por Pey, o None."""
+    valor = respuesta_pey.get("qrImage")
+    if not isinstance(valor, str):
+        return None
+    valor = valor.removeprefix("data:image/png;base64,")
+    try:
+        png = base64.b64decode(valor, validate=True)
+    except ValueError:
+        return None
+    return valor if png.startswith(b"\x89PNG\r\n\x1a\n") else None
 
 
 def serializar_respuesta_pey(respuesta_pey) -> str | None:

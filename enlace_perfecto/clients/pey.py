@@ -31,14 +31,14 @@ def pedir_cobro_codi(
         logger.error("pey_cuenta_activa_falta")
         return None
 
-    # REVISAR CON DOCS / PRUEBA REAL DE PEY: Nombres exactos de campos del request
-    # (ej. bankAccountId, amount, concept, numRef, expiration) y autenticación.
+    # Contrato: https://docs.pey.mx/docs/api/create-qr/
     datos = {
         "bankAccountId": bank_account_id,
         "amount": float(pedido.importe),
-        "concept": f"Pedido {pedido.folio}",
+        "concept": f"Pedido {pedido.folio}"[:40],
         "numRef": pedido.num_ref,
         "expiration": vigencia_segundos,
+        "generateImage": True,
     }
     cabeceras = {
         "Authorization": f"Bearer {api_key}",
@@ -64,10 +64,10 @@ def pedir_cobro_codi(
 
 
 def leer_datos_del_pago(evento: dict, cabeceras: dict):
-    # REVISAR CON PAYLOAD REAL DE PEY: Ajusta las llaves si Pey usa otros nombres.
+    # Contrato: https://docs.pey.mx/docs/webhooks/codi/qr/
     datos = evento.get("data", evento)
     num_ref = str(datos.get("numRef") or datos.get("num_ref") or "")
-    monto = datos.get("amount") or datos.get("monto")
+    monto = datos["amount"] if "amount" in datos else datos.get("monto")
     tx_id = datos.get("transactionId") or datos.get("transaction_id") or datos.get("id")
     evento_id = (
         cabeceras.get("webhook-id")
@@ -75,4 +75,10 @@ def leer_datos_del_pago(evento: dict, cabeceras: dict):
         or datos.get("id")
         or tx_id
     )
-    return num_ref, monto, tx_id, str(evento_id) if evento_id else None
+    return (
+        num_ref,
+        monto,
+        tx_id,
+        str(evento_id) if evento_id else None,
+        datos.get("codiQrId"),
+    )
