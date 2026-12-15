@@ -66,6 +66,8 @@ class TestFrontendTutorial(unittest.TestCase):
         self.assertIn('data-filtro="PAGADO"', contenido)
         self.assertIn('id="amountPagado"', contenido)
         self.assertIn('id="qrDialog"', contenido)
+        self.assertIn('id="configuracion"', contenido)
+        self.assertIn('id="productoForm"', contenido)
         self.assertIn("Pago confirmado por Pey", contenido)
 
         with self.client.get("/tutorial-assets/panel.css") as css:

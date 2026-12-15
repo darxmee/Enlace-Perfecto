@@ -21,6 +21,7 @@ from werkzeug.security import check_password_hash
 load_dotenv()
 
 import enlace_perfecto.services.carrito as carrito_service
+import enlace_perfecto.services.negocio as negocio_service
 import enlace_perfecto.services.pedidos as pedidos_service
 import enlace_perfecto.services.webhooks as webhook_service
 import enlace_perfecto.clients.pey as pey_client
@@ -677,6 +678,68 @@ def api_pagos_en_revision(negocio_id: int):
         return jsonify(error="Sin acceso a este negocio"), 403
     with SessionLocal() as db:
         return jsonify(pedidos_service.listar_pagos_en_revision(db, negocio_id)), 200
+
+
+@app.errorhandler(negocio_service.DatoInvalido)
+def _dato_invalido(error):
+    return jsonify(error=str(error)), 400
+
+
+@app.errorhandler(negocio_service.Conflicto)
+def _conflicto(error):
+    return jsonify(error=str(error)), 409
+
+
+def _solo_owner(negocio_id: int):
+    if g.negocio_ids.get(negocio_id) != "OWNER":
+        return jsonify(error="Solo el dueño puede configurar este negocio"), 403
+    return None
+
+
+def _cuerpo_objeto() -> dict:
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict):
+        raise negocio_service.DatoInvalido("Se esperaba un objeto JSON")
+    return datos
+
+
+@app.route("/api/negocios/<int:negocio_id>/configuracion", methods=["GET", "PUT"])
+@requiere_auth
+def api_configuracion(negocio_id: int):
+    error = _solo_owner(negocio_id)
+    if error is not None:
+        return error
+    if request.method == "PUT":
+        return jsonify(
+            negocio_service.guardar_conexiones(SessionLocal, negocio_id, _cuerpo_objeto())
+        ), 200
+    with SessionLocal() as db:
+        return jsonify(negocio_service.leer_configuracion(db, negocio_id)), 200
+
+
+@app.route("/api/negocios/<int:negocio_id>/productos", methods=["POST"])
+@requiere_auth
+def api_crear_producto(negocio_id: int):
+    error = _solo_owner(negocio_id)
+    if error is not None:
+        return error
+    return jsonify(
+        negocio_service.guardar_producto(SessionLocal, negocio_id, _cuerpo_objeto())
+    ), 201
+
+
+@app.route("/api/negocios/<int:negocio_id>/productos/<int:producto_id>", methods=["PUT"])
+@requiere_auth
+def api_editar_producto(negocio_id: int, producto_id: int):
+    error = _solo_owner(negocio_id)
+    if error is not None:
+        return error
+    producto = negocio_service.guardar_producto(
+        SessionLocal, negocio_id, _cuerpo_objeto(), producto_id
+    )
+    if producto is None:
+        return jsonify(error="Producto no encontrado"), 404
+    return jsonify(producto), 200
 
 
 @app.route("/api/pedidos/<int:pedido_id>/qr", methods=["GET"])

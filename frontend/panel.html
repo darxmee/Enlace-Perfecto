@@ -202,6 +202,44 @@
           <h2>Entregados recientes</h2>
           <div id="listaEntregados" class="pedido-list"></div>
         </section>
+
+        <section id="configuracion" class="board-section card" hidden>
+          <h2>Configuración</h2>
+          <p id="configMensaje" class="section-hint" role="status"></p>
+          <p id="configError" class="error" role="alert" hidden></p>
+
+          <h3>Productos</h3>
+          <div id="listaProductos" class="pedido-list"></div>
+
+          <form id="productoForm">
+            <h3 id="productoTitulo">Agregar producto</h3>
+            <label for="productoNombre">Nombre</label>
+            <input id="productoNombre" type="text" maxlength="150" required />
+            <label for="productoSku">SKU del catálogo de WhatsApp (opcional)</label>
+            <input id="productoSku" type="text" maxlength="64" />
+            <label for="productoPrecio">Precio en pesos</label>
+            <input
+              id="productoPrecio"
+              type="text"
+              inputmode="decimal"
+              required
+              placeholder="25.00"
+            />
+            <button id="productoBtn" class="btn primary action" type="submit">Agregar</button>
+            <button id="productoCancelar" class="btn secondary" type="button" hidden>
+              Cancelar edición
+            </button>
+          </form>
+
+          <form id="conexionesForm">
+            <h3>Conexiones</h3>
+            <label for="whatsappId">ID del número de WhatsApp</label>
+            <input id="whatsappId" type="text" maxlength="64" autocomplete="off" />
+            <label for="bankAccountId">ID de la cuenta Pey</label>
+            <input id="bankAccountId" type="text" maxlength="64" autocomplete="off" />
+            <button class="btn primary action" type="submit">Guardar conexiones</button>
+          </form>
+        </section>
       </section>
     </main>
 

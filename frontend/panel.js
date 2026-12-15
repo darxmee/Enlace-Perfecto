@@ -6,6 +6,7 @@ const estado = {
   filtro: "todos",
   timer: null,
   qrPedidoId: null,
+  productoEnEdicion: null,
 };
 
 const els = {
@@ -45,6 +46,20 @@ const els = {
   listaEntregados: document.getElementById("listaEntregados"),
   revisionSection: document.getElementById("revisionSection"),
   listaRevision: document.getElementById("listaRevision"),
+  configuracion: document.getElementById("configuracion"),
+  configMensaje: document.getElementById("configMensaje"),
+  configError: document.getElementById("configError"),
+  listaProductos: document.getElementById("listaProductos"),
+  productoForm: document.getElementById("productoForm"),
+  productoTitulo: document.getElementById("productoTitulo"),
+  productoNombre: document.getElementById("productoNombre"),
+  productoSku: document.getElementById("productoSku"),
+  productoPrecio: document.getElementById("productoPrecio"),
+  productoBtn: document.getElementById("productoBtn"),
+  productoCancelar: document.getElementById("productoCancelar"),
+  conexionesForm: document.getElementById("conexionesForm"),
+  whatsappId: document.getElementById("whatsappId"),
+  bankAccountId: document.getElementById("bankAccountId"),
   qrDialog: document.getElementById("qrDialog"),
   qrTitulo: document.getElementById("qrTitulo"),
   qrMonto: document.getElementById("qrMonto"),
@@ -320,6 +335,125 @@ async function cargarPedidos() {
   els.listaRevision.replaceChildren(...pagos.map(tarjetaRevision));
 }
 
+function mensajeConfig(mensaje, error) {
+  els.configMensaje.textContent = mensaje || "";
+  mostrarError(els.configError, error || "");
+}
+
+function editarProducto(producto) {
+  estado.productoEnEdicion = producto;
+  els.productoTitulo.textContent = producto ? `Editar ${producto.nombre}` : "Agregar producto";
+  els.productoBtn.textContent = producto ? "Guardar cambios" : "Agregar";
+  els.productoCancelar.hidden = !producto;
+  els.productoNombre.value = producto ? producto.nombre : "";
+  els.productoSku.value = (producto && producto.sku) || "";
+  els.productoPrecio.value = producto ? producto.precio : "";
+  if (producto) els.productoNombre.focus();
+}
+
+// Con los botones desactivados durante la petición no se envía dos veces.
+async function guardarConfig(boton, ruta, metodo, cuerpo, mensaje) {
+  const negocioId = estado.negocioId;
+  boton.disabled = true;
+  try {
+    await api(`/api/negocios/${negocioId}/${ruta}`, { metodo, cuerpo });
+    if (negocioId !== estado.negocioId) return false;
+    mensajeConfig(mensaje);
+    return true;
+  } catch (error) {
+    mensajeConfig("", error.message);
+    return false;
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+function tarjetaProducto(producto) {
+  const articulo = document.createElement("article");
+  articulo.className = "pedido";
+  const nombre = document.createElement("p");
+  nombre.className = "folio";
+  nombre.textContent = producto.nombre;
+  const detalle = document.createElement("p");
+  detalle.className = "pedido-meta";
+  detalle.textContent = [
+    formatoMoneda.format(Number(producto.precio)),
+    producto.sku ? `SKU ${producto.sku}` : "Sin SKU",
+    producto.activo ? "Activo" : "Inactivo",
+  ].join(" · ");
+
+  const acciones = document.createElement("div");
+  acciones.className = "producto-acciones";
+  const editar = document.createElement("button");
+  editar.type = "button";
+  editar.className = "btn secondary";
+  editar.textContent = "Editar";
+  editar.setAttribute("aria-label", `Editar ${producto.nombre}`);
+  editar.addEventListener("click", () => editarProducto(producto));
+
+  const alternar = document.createElement("button");
+  alternar.type = "button";
+  alternar.className = "btn secondary";
+  alternar.textContent = producto.activo ? "Desactivar" : "Activar";
+  alternar.setAttribute("aria-label", `${alternar.textContent} ${producto.nombre}`);
+  alternar.addEventListener("click", async () => {
+    const { id, ...datos } = producto;
+    const guardado = await guardarConfig(
+      alternar,
+      `productos/${id}`,
+      "PUT",
+      { ...datos, activo: !producto.activo },
+      `${producto.nombre} quedó ${producto.activo ? "inactivo" : "activo"}.`
+    );
+    if (!guardado) return;
+    if (estado.productoEnEdicion && estado.productoEnEdicion.id === id) editarProducto(null);
+    await cargarProductos();
+  });
+  acciones.append(editar, alternar);
+  articulo.append(nombre, detalle, acciones);
+  return articulo;
+}
+
+async function leerConfiguracion() {
+  const negocioId = estado.negocioId;
+  const config = await api(`/api/negocios/${negocioId}/configuracion`);
+  if (negocioId !== estado.negocioId) return null;
+  els.listaProductos.replaceChildren(
+    ...(config.productos.length
+      ? config.productos.map(tarjetaProducto)
+      : [crearVacio("Agrega tu primer producto para empezar a vender.")])
+  );
+  return config;
+}
+
+// Solo refresca la lista: no toca lo que se esté escribiendo en los formularios.
+async function cargarProductos() {
+  try {
+    await leerConfiguracion();
+  } catch (error) {
+    mensajeConfig("", error.message);
+  }
+}
+
+async function cargarConfiguracion() {
+  const negocio = estado.negocios.find((n) => n.id === estado.negocioId);
+  const esOwner = Boolean(negocio && negocio.rol === "OWNER");
+  els.configuracion.hidden = !esOwner;
+  mensajeConfig("");
+  editarProducto(null);
+  els.conexionesForm.reset();
+  els.listaProductos.replaceChildren();
+  if (!esOwner) return;
+  try {
+    const config = await leerConfiguracion();
+    if (!config) return;
+    els.whatsappId.value = config.whatsapp_phone_number_id || "";
+    els.bankAccountId.value = config.bank_account_id || "";
+  } catch (error) {
+    mensajeConfig("", error.message);
+  }
+}
+
 async function cargarMe() {
   const datos = await api("/api/me");
   estado.negocios = datos.negocios || [];
@@ -345,7 +479,7 @@ async function cargarMe() {
   sessionStorage.setItem("enlace_negocio_id", String(estado.negocioId));
 
   mostrarPanel();
-  await cargarPedidos();
+  await Promise.all([cargarPedidos(), cargarConfiguracion()]);
 
   if (!estado.timer) {
     estado.timer = setInterval(() => {
@@ -418,10 +552,46 @@ els.negocioSelect.addEventListener("change", async () => {
     sessionStorage.setItem("enlace_negocio_id", String(estado.negocioId));
   }
   try {
-    await cargarPedidos();
+    await Promise.all([cargarPedidos(), cargarConfiguracion()]);
   } catch (error) {
     mostrarError(els.panelError, error.message);
   }
+});
+
+els.productoForm.addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const producto = estado.productoEnEdicion;
+  const guardado = await guardarConfig(
+    els.productoBtn,
+    producto ? `productos/${producto.id}` : "productos",
+    producto ? "PUT" : "POST",
+    {
+      nombre: els.productoNombre.value,
+      sku: els.productoSku.value,
+      precio: els.productoPrecio.value.trim(),
+      activo: producto ? producto.activo : true,
+    },
+    "Producto guardado."
+  );
+  if (!guardado) return;
+  editarProducto(null);
+  await cargarProductos();
+});
+
+els.productoCancelar.addEventListener("click", () => editarProducto(null));
+
+els.conexionesForm.addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  await guardarConfig(
+    evento.submitter,
+    "configuracion",
+    "PUT",
+    {
+      whatsapp_phone_number_id: els.whatsappId.value,
+      bank_account_id: els.bankAccountId.value,
+    },
+    "Conexiones guardadas."
+  );
 });
 
 els.filterButtons.forEach((boton) => {
