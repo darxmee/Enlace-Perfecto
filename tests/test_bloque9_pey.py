@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 
 import backend
-from enlace_perfecto.clients.pey import leer_datos_del_pago
+from enlace_perfecto.clients.pey import leer_datos_del_pago, pedir_cobro_codi
 from enlace_perfecto.database import Base
 from enlace_perfecto.models import CuentaCobro, Negocio, Pedido, Producto
 from enlace_perfecto.utilidades import imagen_del_qr, parse_id
@@ -251,6 +251,14 @@ class TestCobroPeyBD(unittest.TestCase):
                         db.scalar(select(Pedido.codi_qr_id).order_by(Pedido.id.desc())),
                         guardado,
                     )
+
+    def test_simulado_trae_qr_de_ejemplo(self):
+        respuesta = pedir_cobro_codi(
+            None, None, simulado=True, api_key="", url_cobro="", vigencia_segundos=600
+        )
+        resultado, _, _ = self._crear(respuesta)
+        self.assertIsNotNone(resultado["qr_imagen"])
+        self.assertIs(resultado["tiene_qr"], True)
 
     def test_simulado_no_exige_imagen(self):
         resultado, _, _ = self._crear({"simulado": True})

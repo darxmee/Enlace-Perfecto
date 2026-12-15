@@ -5,132 +5,128 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Tutorial para tu negocio: tu cliente pide por WhatsApp y paga con QR CoDi."
+      content="Tu cliente pide por WhatsApp y paga con CoDi. Tú preparas solo lo que ya está pagado."
     />
-    <title>Enlace Perfecto · Tutorial rápido</title>
-    <link rel="stylesheet" href="/tutorial-assets/styles.css?v=3" />
+    <title>Enlace Perfecto: cobra por WhatsApp con CoDi</title>
+    <link rel="icon" href="/tutorial-assets/marca.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/tutorial-assets/base.css?v=5" />
+    <link rel="stylesheet" href="/tutorial-assets/styles.css?v=5" />
   </head>
   <body>
-    <div class="bg-orbs" aria-hidden="true">
-      <span class="orb orb-green"></span>
-      <span class="orb orb-light"></span>
-    </div>
-
-    <header class="topbar">
-      <a class="brand" href="/panel" aria-label="Enlace Perfecto, volver al panel e iniciar sesión">
-        <span class="brand-mark" aria-hidden="true">EP</span>
-        <span>Enlace Perfecto</span>
-      </a>
-      <a class="badge" href="/panel">← Iniciar sesión</a>
+    <header class="barra">
+      <div class="ancho">
+        <a class="marca" href="/panel">
+          <img src="/tutorial-assets/marca.svg" alt="" />
+          Enlace Perfecto
+        </a>
+        <a class="barra-enlace" href="/panel">Iniciar sesión</a>
+      </div>
     </header>
 
     <main>
-      <section class="hero hero-layout">
-        <div class="hero-copy">
-          <p class="eyebrow">Para tu negocio · Tutorial rápido</p>
-          <h1>
-            Tu cliente pide por WhatsApp.<br />
-            <span class="gradient-text">Tú cobras con CoDi.</span>
-          </h1>
-          <p class="lead">
-            Tu cliente nunca sale de <strong>WhatsApp</strong>. Tú solo ves el
-            pedido, confirmas el pago y lo entregas.
+      <section class="portada">
+        <div class="ancho">
+          <h1><span>Tu cliente pide por WhatsApp.</span> <span>Tú cobras con CoDi.</span></h1>
+          <p>
+            El pedido entra por el chat, el pago llega a tu cuenta y tú preparas
+            solo lo que ya está pagado.
           </p>
-
-          <a class="cta-big" href="#tutorial">Ver cómo funciona ↓</a>
-
-          <ul class="trust-strip" aria-label="Señales de confianza">
-            <li>✓ Pago confirmado por Pey</li>
-            <li>✓ Monto exacto validado</li>
-            <li>✓ Sin preparar sin pago</li>
-          </ul>
-        </div>
-
-        <div class="payment-visual" aria-hidden="true">
-          <article class="mock-card mock-chat">
-            <header>
-              <span class="mock-avatar">WA</span>
-              <span>Pedido · EP-1-0001</span>
-            </header>
-            <p class="mock-line"><span>2 × Taco</span><strong>$100.00</strong></p>
-            <p class="mock-hint">¿Confirmas tu pedido?</p>
-            <div class="mock-buttons">
-              <span class="mock-btn primary">Confirmar</span>
-              <span class="mock-btn">Cancelar</span>
-            </div>
-          </article>
-
-          <article class="mock-card mock-qr">
-            <div class="qr-pattern"><span>EP</span></div>
-            <strong class="mock-amount">$100.00 MXN</strong>
-            <span class="mock-caption">QR CoDi · ilustrativo</span>
-            <span class="mock-pill">Pagado ✓</span>
-          </article>
-
-          <div class="mock-toast">✓ Pago confirmado · Monto exacto</div>
-        </div>
-      </section>
-
-      <section id="tutorial" class="card tutorial-card" aria-live="polite">
-        <div class="progress-row">
-          <span id="progressText">Paso 1 de 4</span>
-          <span class="mode-label">Para tu negocio</span>
-        </div>
-        <div class="progress" aria-hidden="true">
-          <span id="progressFill"></span>
-        </div>
-
-        <div class="tutorial-layout">
-          <aside class="step-visual" aria-hidden="true">
-            <span id="stepIcon" class="step-icon">01</span>
-            <span id="stepTag" class="step-tag">WhatsApp</span>
-          </aside>
-
-          <div class="tutorial-content">
-            <h2 id="stepTitle">Tu cliente pide en WhatsApp</h2>
-            <p id="stepDesc" class="step-desc"></p>
-            <p id="stepTip" class="tip"></p>
-
-            <div class="tutorial-actions">
-              <button id="prevBtn" class="btn secondary" type="button" disabled>
-                ← Atrás
-              </button>
-              <button id="nextBtn" class="btn primary" type="button">
-                Siguiente →
-              </button>
-            </div>
-
-            <a class="back-to-panel" href="/panel">← Volver al inicio de sesión</a>
+          <div class="acciones">
+            <a class="btn" href="/panel">Entrar a mi negocio</a>
+            <a href="#recorrido">Ver un cobro paso a paso</a>
           </div>
         </div>
       </section>
 
-      <section aria-label="Seguridad y confianza">
-        <h2 class="section-title">Confianza para cobrar</h2>
-        <div class="features">
-          <article class="feature">
-            <span class="feature-icon" aria-hidden="true">WA</span>
-            <h3>Tu cliente, en WhatsApp</h3>
-            <p>No necesita otra app ni crear cuenta en la web.</p>
-          </article>
-          <article class="feature">
-            <span class="feature-icon" aria-hidden="true">QR</span>
-            <h3>Referencia exacta</h3>
-            <p>Validamos monto y referencia antes de marcar PAGADO.</p>
-          </article>
-          <article class="feature">
-            <span class="feature-icon" aria-hidden="true">OK</span>
-            <h3>Historial por pedido</h3>
-            <p>Cada cambio guarda usuario, fecha y negocio.</p>
-          </article>
-        </div>
+      <section id="recorrido" class="recorrido ancho">
+        <h2>Así se cobra un pedido de $100</h2>
+        <p>Es un ejemplo. Tu cliente nunca sale de WhatsApp.</p>
+
+        <ol class="pasos">
+          <li class="paso">
+            <time>11:20</time>
+            <div>
+              <h3>Tu cliente pide en WhatsApp</h3>
+              <p>
+                Elige productos de tu catálogo y los envía por el chat. El total
+                se calcula con los precios que tú guardaste.
+              </p>
+            </div>
+            <div class="escena chat">
+              <p class="renglon"><span>2 tacos al pastor</span><span>$50.00</span></p>
+              <p class="renglon"><span>2 aguas de jamaica</span><span>$50.00</span></p>
+              <p class="renglon total"><span>Total</span><span>$100.00</span></p>
+            </div>
+          </li>
+          <li class="paso">
+            <time>11:21</time>
+            <div>
+              <h3>Confirma en el chat</h3>
+              <p>
+                Revisa el resumen y toca Confirmar. Si algo está mal, cancela y
+                vuelve a pedir, sin cobros equivocados.
+              </p>
+            </div>
+            <div class="escena chat respuesta">
+              <p>Tu pedido suma $100.00. ¿Lo confirmas?</p>
+              <div class="chat-botones" aria-hidden="true">
+                <span>Confirmar</span><span>Cancelar</span>
+              </div>
+            </div>
+          </li>
+          <li class="paso">
+            <time>11:22</time>
+            <div>
+              <h3>Paga con QR CoDi</h3>
+              <p>
+                Recibe el QR y lo paga desde la app de su banco. Pey confirma el
+                pago y el sistema revisa que el monto sea exacto.
+              </p>
+            </div>
+            <div class="escena escena-qr">
+              <img src="/tutorial-assets/qr-ejemplo.svg" alt="QR de ejemplo" />
+              <div>
+                <strong>$100.00</strong>
+                <p class="confirmado">Pago confirmado por Pey</p>
+                <small>QR de ejemplo, no cobra</small>
+              </div>
+            </div>
+          </li>
+          <li class="paso">
+            <time>11:35</time>
+            <div>
+              <h3>Tú preparas y entregas</h3>
+              <p>
+                El pedido aparece pagado en tu panel. Al marcarlo listo, tu
+                cliente recibe el aviso en WhatsApp.
+              </p>
+            </div>
+            <div class="escena">
+              <p class="renglon"><strong>EP-1-0001</strong><strong>$100.00</strong></p>
+              <p class="confirmado">Listo para entregar</p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="cierre ancho">
+        <h2>Qué pasa con tu dinero</h2>
+        <dl>
+          <div>
+            <dt>Llega directo a tu cuenta</dt>
+            <dd>Enlace Perfecto no guarda saldo: el pago va a la cuenta que conectaste en Pey.</dd>
+          </div>
+          <div>
+            <dt>No dependes de una captura</dt>
+            <dd>Un pedido se marca pagado solo cuando Pey confirma el monto exacto.</dd>
+          </div>
+          <div>
+            <dt>Los pagos raros no se pierden</dt>
+            <dd>Si uno llega tarde o con otro monto, queda en revisión para que decidas.</dd>
+          </div>
+        </dl>
+        <a class="btn primary" href="/panel">Entrar a mi negocio</a>
       </section>
     </main>
-
-    <footer>
-      <p>Hecho para pequeños negocios que cobran por WhatsApp.</p>
-    </footer>
-
-    <script src="/tutorial-assets/app.js?v=3"></script>
   </body>
 </html>

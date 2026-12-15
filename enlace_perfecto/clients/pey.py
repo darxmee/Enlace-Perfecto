@@ -4,11 +4,16 @@ La configuración llega de forma explícita desde `backend.py`, que conserva
 un wrapper con la firma histórica.
 """
 
+import base64
 import logging
+from pathlib import Path
 
 import requests
 
 logger = logging.getLogger(__name__)
+
+# La imagen dice "no cobra": se entiende igual en el panel y en WhatsApp.
+QR_EJEMPLO = Path(__file__).with_name("qr_ejemplo.png")
 
 
 def pedir_cobro_codi(
@@ -21,7 +26,10 @@ def pedir_cobro_codi(
     vigencia_segundos: int,
 ):
     if simulado:
-        return {"simulado": True}
+        return {
+            "simulado": True,
+            "qrImage": base64.b64encode(QR_EJEMPLO.read_bytes()).decode(),
+        }
 
     if not api_key:
         logger.error("pey_api_key_falta")

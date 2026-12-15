@@ -1,0 +1,151 @@
+/* Base compartida por el panel y la página de inicio. */
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("hanken-grotesk.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --bosque: #0d4633;
+  --bosque-claro: #1d6b4f;
+  --niebla: #cfe3d9;
+  --papel: #f3f6f4;
+  --tinta: #14211b;
+  --gris: #56655d;
+  --linea: #dae2dd;
+  --ambar: #8a5200;
+  --ambar-fondo: #fff3d9;
+  --rojo: #b3261e;
+  --foco: #2b7fff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--papel);
+  color: var(--tinta);
+  font: 400 1rem/1.5 "Hanken Grotesk", system-ui, sans-serif;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+a {
+  color: var(--bosque-claro);
+}
+
+:focus-visible {
+  outline: 3px solid var(--foco);
+  outline-offset: 2px;
+}
+
+.barra {
+  background: var(--bosque);
+  color: #fff;
+}
+
+.ancho {
+  width: min(1080px, 100% - 40px);
+  margin-inline: auto;
+}
+
+.barra > .ancho {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 72px;
+}
+
+.marca {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  font-weight: 650;
+  font-size: 1.1rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.marca img {
+  width: 32px;
+  height: 32px;
+}
+
+.barra-enlace {
+  margin-left: auto;
+  color: #fff;
+  font-weight: 550;
+  text-underline-offset: 4px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: var(--bosque);
+  color: #fff;
+}
+
+.btn.primary:hover {
+  background: var(--bosque-claro);
+}
+
+.btn.secondary {
+  background: #fff;
+  border-color: #b4c2ba;
+  color: var(--tinta);
+}
+
+.btn.secondary:hover {
+  border-color: var(--bosque);
+}
+
+.btn:disabled {
+  background: #e3e9e5;
+  border-color: transparent;
+  color: var(--gris);
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .ancho {
+    width: calc(100% - 32px);
+  }
+
+  .barra > .ancho {
+    min-height: 60px;
+  }
+}
