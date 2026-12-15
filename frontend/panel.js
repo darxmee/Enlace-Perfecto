@@ -2,6 +2,7 @@ const VISTAS = ["inicio", "cobros", "productos", "ajustes"];
 const VISTAS_OWNER = ["productos", "ajustes"];
 const COBRADOS = ["PAGADO", "LISTO", "ENTREGADO"];
 const NO_COBRADOS = ["EXPIRADA", "CANCELADA"];
+const RECIENTES = 100;
 const REFRESCO_MS = 10000;
 const REFRESCO_QR_MS = 3000;
 
@@ -380,7 +381,7 @@ function renderizar(pedidos, pagos, resumen) {
   );
   els.revisionSection.hidden = !pagos.length;
   els.listaRevision.replaceChildren(...pagos.map(filaRevision));
-  els.limiteCobros.hidden = pedidos.length < 100;
+  els.limiteCobros.hidden = pedidos.length < RECIENTES;
   renderMovimientos();
 }
 
@@ -400,13 +401,18 @@ async function cargarPedidos() {
   try {
     const inicioDelDia = new Date();
     inicioDelDia.setHours(0, 0, 0, 0);
-    const [pedidos, pagos, resumen] = await Promise.all([
-      api(`/api/pedidos?negocio_id=${negocioId}&limit=100`),
+    const [recientes, abiertos, pagos, resumen] = await Promise.all([
+      api(`/api/pedidos?negocio_id=${negocioId}&limit=${RECIENTES}`),
+      api(`/api/pedidos?negocio_id=${negocioId}&abiertos=1&limit=500`),
       api(`/api/negocios/${negocioId}/pagos-en-revision`),
       api(`/api/negocios/${negocioId}/resumen?desde=${inicioDelDia.toISOString()}`),
     ]);
     // Una carga más nueva, otro negocio o el cierre de sesión invalidan esta.
     if (turno !== estado.turno) return;
+
+    // Un pedido sin entregar no desaparece aunque haya 100 más nuevos.
+    const vistos = new Set(recientes.map((p) => p.id));
+    const pedidos = [...recientes, ...abiertos.filter((p) => !vistos.has(p.id))];
 
     // Redibujar solo si algo cambió: si no, se perdería el foco del teclado.
     const datos = JSON.stringify([
@@ -477,7 +483,8 @@ function terminarQr(pagado) {
 function revisarQr() {
   if (!els.qrDialog.open || els.qrCobro.hidden) return;
   const pedido = estado.pedidos.find((p) => p.id === estado.qrPedidoId);
-  if (!pedido) return;
+  // Los pendientes siempre se consultan: si ya no está, dejó de poder cobrarse.
+  if (!pedido) return terminarQr(false);
   if (pedido.estado === "PENDIENTE") els.qrTiempo.textContent = textoTiempo(pedido);
   else terminarQr(COBRADOS.includes(pedido.estado));
 }

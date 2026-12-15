@@ -194,6 +194,21 @@ class TestBloque3Auth(unittest.TestCase):
         for malo in ("", "ayer", "2026-12-15T00:00:00"):
             self.assertEqual(pedir(negocio, malo, headers=cabecera).status_code, 400)
 
+    def test_pedidos_abiertos_no_dependen_de_los_recientes(self):
+        dueno = self._usuario("abiertos@example.com")
+        negocio = self._negocio_con_membresia(dueno)
+        for estado in ("PENDIENTE", "PAGADO", "LISTO", "ENTREGADO", "EXPIRADA", "CANCELADA"):
+            self._pedido(negocio, folio=estado, estado=estado)
+        cliente = backend.app.test_client()
+        cabecera = self._cabecera("abiertos@example.com")
+
+        def folios(consulta):
+            ruta = f"/api/pedidos?negocio_id={negocio}&{consulta}"
+            return [p["folio"] for p in cliente.get(ruta, headers=cabecera).get_json()]
+
+        self.assertEqual(folios("limit=2"), ["CANCELADA", "EXPIRADA"])
+        self.assertEqual(folios("abiertos=1"), ["LISTO", "PAGADO", "PENDIENTE"])
+
     def test_fechas_con_zona(self):
         dueno = self._usuario("hora@example.com")
         negocio = self._negocio_con_membresia(dueno)

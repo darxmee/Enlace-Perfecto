@@ -673,10 +673,16 @@ def api_listar_pedidos():
     if not negocio_ids:
         return jsonify([])
 
+    condiciones = [Pedido.negocio_id.in_(negocio_ids)]
+    if request.args.get("abiertos") == "1":
+        condiciones.append(
+            Pedido.estado.in_([ESTADO_PENDIENTE, ESTADO_PAGADO, ESTADO_LISTO])
+        )
+
     with SessionLocal() as db:
         stmt = (
             select(Pedido)
-            .where(Pedido.negocio_id.in_(negocio_ids))
+            .where(*condiciones)
             .order_by(Pedido.id.desc())
             .limit(limite)
             .offset(desplazamiento)

@@ -88,7 +88,7 @@ El panel incluye:
   usuario + negocio + membresía `OWNER` y entra directo. Después el registro público se cierra.
 - Selector de negocio según membresías activas.
 - **Inicio:** lo cobrado hoy, lo que falta por cobrar y los pedidos por preparar, por entregar y esperando pago.
-- **Cobros:** los últimos 100 pedidos por día, con filtros por estado.
+- **Cobros:** los últimos 100 pedidos y todos los que faltan por cobrar o entregar, por día, con filtros por estado.
 - Cada pedido muestra folio, productos, monto, hora, teléfono y tiempo restante de pago.
 - **Ver QR** en los pedidos por cobrar, con cuenta regresiva y aviso de **Pago recibido**.
 - Pagos en revisión, con monto esperado, monto recibido y motivo.
@@ -252,7 +252,7 @@ Notas:
 | `POST /auth/login` | Login email/contraseña, devuelve token Bearer | Rate limited |
 | `GET /api/me` | Usuario actual y sus negocios/membresías activas | Bearer |
 | `POST /api/orders` | Crear orden y cobro para un negocio propio | Bearer + membresía |
-| `GET /api/pedidos?negocio_id=&limit=&offset=` | Listar pedidos del negocio | Bearer + membresía |
+| `GET /api/pedidos?negocio_id=&limit=&offset=&abiertos=1` | Listar pedidos del negocio; `abiertos=1` deja solo los que faltan por cobrar o entregar | Bearer + membresía |
 | `GET /api/pedidos/<id>/qr` | Imagen del QR de un pedido por cobrar | Bearer + membresía |
 | `GET /api/negocios/<id>/resumen?desde=` | Cobrado desde esa fecha y monto por cobrar | Bearer + membresía |
 | `GET /api/negocios/<id>/pagos-en-revision` | Últimos 100 pagos que no cuadran | Bearer + membresía |
