@@ -7,7 +7,7 @@ para no persistir IP/email/identificadores en claro.
 
 import hashlib
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import abort, current_app
@@ -15,6 +15,10 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from .models import RateLimitBucket
+
+
+# shortcut: supone ventanas de hasta un día, subirla si se configura una mayor.
+RETENCION = timedelta(days=1)
 
 
 def _inicio_ventana(ahora: datetime, ventana_segundos: int) -> datetime:
@@ -31,14 +35,6 @@ def contar_intento(session_factory, clave: str, ventana_segundos: int) -> int:
     for _ in range(2):
         try:
             with session_factory() as db:
-                # Solo ventanas pasadas de esta misma clave: borrar "todo lo
-                # viejo" afectaría buckets de otras ventanas (login vs orders).
-                db.execute(
-                    delete(RateLimitBucket).where(
-                        RateLimitBucket.clave_hash == clave_hash,
-                        RateLimitBucket.ventana_inicio < ventana_inicio,
-                    )
-                )
                 bucket = db.scalar(
                     select(RateLimitBucket).where(
                         RateLimitBucket.clave_hash == clave_hash,
@@ -46,6 +42,19 @@ def contar_intento(session_factory, clave: str, ventana_segundos: int) -> int:
                     ).with_for_update()
                 )
                 if bucket is None:
+                    # Por antigüedad y no por clave: muchas claves nunca vuelven.
+                    # SKIP LOCKED evita que dos purgas se bloqueen entre sí.
+                    vencidos = (
+                        select(RateLimitBucket.id)
+                        .where(RateLimitBucket.ventana_inicio < ahora - RETENCION)
+                        .limit(1000)
+                        .with_for_update(skip_locked=True)
+                    )
+                    db.execute(
+                        delete(RateLimitBucket)
+                        .where(RateLimitBucket.id.in_(vencidos))
+                        .execution_options(synchronize_session=False)
+                    )
                     bucket = RateLimitBucket(
                         clave_hash=clave_hash,
                         ventana_inicio=ventana_inicio,

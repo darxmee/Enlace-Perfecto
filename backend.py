@@ -99,8 +99,15 @@ _configurar_logging()
 logger = logging.getLogger(__name__)
 
 
-def _clave_rate_login() -> str:
+def _cuerpo_opcional() -> dict:
     datos = request.get_json(silent=True) or {}
+    if not isinstance(datos, dict):
+        raise negocio_service.DatoInvalido("Se esperaba un objeto JSON")
+    return datos
+
+
+def _clave_rate_login() -> str:
+    datos = _cuerpo_opcional()
     email = str(datos.get("email") or "").strip().lower()
     return f"{request.remote_addr or 'sin-ip'}:{email}"
 
@@ -181,9 +188,8 @@ def _revalidar_lineas_carrito(db, negocio_id: int, lineas: list[dict]):
     )
 
 
-def _reclamar_carrito(negocio_id: int, telefono: str, token: str):
-    """Consume el carrito si el token coincide. Devuelve (estado, lineas, total)."""
-    return carrito_service.reclamar_carrito(
+def _leer_carrito(negocio_id: int, telefono: str, token: str):
+    return carrito_service.leer_carrito(
         SessionLocal, negocio_id, telefono, token
     )
 
@@ -262,7 +268,13 @@ def _generar_folio_y_ref(db, negocio_id: int) -> tuple[str, str]:
     return pedidos_service.generar_folio_y_ref(db, negocio_id)
 
 
-def crear_orden_y_cobrar(negocio_id: int, telefono: str, lineas: list[dict], total: Decimal):
+def crear_orden_y_cobrar(
+    negocio_id: int,
+    telefono: str,
+    lineas: list[dict],
+    total: Decimal,
+    carrito_token: str | None = None,
+):
     return pedidos_service.crear_orden_y_cobrar(
         SessionLocal,
         negocio_id,
@@ -273,6 +285,7 @@ def crear_orden_y_cobrar(negocio_id: int, telefono: str, lineas: list[dict], tot
         simulado=MODO_SIMULADO,
         pedir_cobro_fn=lambda pedido, bank: pedir_cobro_codi(pedido, bank),
         generar_folio_fn=lambda db, nid: _generar_folio_y_ref(db, nid),
+        carrito_token=carrito_token,
     )
 
 
@@ -432,7 +445,7 @@ def _procesar_mensaje_whatsapp_interno(mensaje: dict, phone_number_id: str | Non
         obtener_negocio_fn=lambda db, pid: obtener_negocio_para_whatsapp(db, pid),
         armar_lineas_fn=lambda db, nid, items: armar_lineas_desde_bd(db, nid, items),
         guardar_carrito_fn=lambda nid, tel, lineas, total: _guardar_carrito_pendiente(nid, tel, lineas, total),
-        reclamar_carrito_fn=lambda nid, tel, token: _reclamar_carrito(nid, tel, token),
+        leer_carrito_fn=lambda nid, tel, token: _leer_carrito(nid, tel, token),
         cancelar_carrito_fn=lambda nid, tel, token: _cancelar_carrito(nid, tel, token),
         revalidar_lineas_fn=lambda db, nid, lineas: _revalidar_lineas_carrito(db, nid, lineas),
         crear_orden_fn=lambda **kwargs: crear_orden_y_cobrar(**kwargs),
@@ -490,7 +503,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 @_limite_login
 def api_register_primer_usuario():
     """Bootstrap del primer inicio: solo si aún no existe ningún usuario."""
-    datos = request.get_json(silent=True) or {}
+    datos = _cuerpo_opcional()
     email = str(datos.get("email") or "").strip().lower()
     password = datos.get("password")
     nombre_negocio = str(datos.get("negocio_nombre") or "").strip()
@@ -536,7 +549,7 @@ def api_register_primer_usuario():
 @app.route("/auth/login", methods=["POST"])
 @_limite_login
 def api_login():
-    datos = request.get_json(silent=True) or {}
+    datos = _cuerpo_opcional()
     email = str(datos.get("email") or "").strip().lower()
     password = datos.get("password")
     if not email or not isinstance(password, str) or not password:
@@ -589,7 +602,7 @@ def api_me():
 @requiere_auth
 @_limite_ordenes
 def api_crear_orden():
-    datos = request.get_json(silent=True) or {}
+    datos = _cuerpo_opcional()
     telefono = datos.get("telefono")
     if not isinstance(telefono, str) or not TELEFONO_RE.fullmatch(telefono.strip()):
         return jsonify(error="telefono inválido"), 400
@@ -795,7 +808,7 @@ def _negocio_id_desde_body(datos: dict):
 @app.route("/api/pedidos/<int(max=2147483647):pedido_id>/entregar", methods=["POST"])
 @requiere_auth
 def api_entregar_pedido(pedido_id: int):
-    datos = request.get_json(silent=True) or {}
+    datos = _cuerpo_opcional()
     # La identidad viene del token; cualquier usuario_id del cuerpo se ignora.
     negocio_id, error = _negocio_id_desde_body(datos)
     if error is not None:
@@ -814,7 +827,7 @@ def api_entregar_pedido(pedido_id: int):
 @app.route("/api/pedidos/<int(max=2147483647):pedido_id>/listo", methods=["POST"])
 @requiere_auth
 def api_marcar_listo_pedido(pedido_id: int):
-    datos = request.get_json(silent=True) or {}
+    datos = _cuerpo_opcional()
     negocio_id, error = _negocio_id_desde_body(datos)
     if error is not None:
         return error

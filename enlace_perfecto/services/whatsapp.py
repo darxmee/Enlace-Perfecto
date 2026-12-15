@@ -4,7 +4,7 @@ Las dependencias (persistencia, carrito, cobro y envíos) se inyectan
 desde `backend.py` para preservar compatibilidad con parches/tests.
 """
 
-from .pedidos import MAX_TOTAL
+from .pedidos import CARRITO_USADO, MAX_TOTAL
 
 
 def procesar_mensaje_interno(
@@ -15,7 +15,7 @@ def procesar_mensaje_interno(
     obtener_negocio_fn,
     armar_lineas_fn,
     guardar_carrito_fn,
-    reclamar_carrito_fn,
+    leer_carrito_fn,
     cancelar_carrito_fn,
     revalidar_lineas_fn,
     crear_orden_fn,
@@ -85,7 +85,7 @@ def procesar_mensaje_interno(
                 enviar_texto_fn(telefono, "No encuentro un pedido por cancelar. Envíalo desde el catálogo.")
 
         elif accion == "confirmar":
-            estado_carrito, lineas_carrito, total_carrito = reclamar_carrito_fn(
+            estado_carrito, lineas_carrito, total_carrito = leer_carrito_fn(
                 negocio_id, telefono, token_boton
             )
             if estado_carrito == "expirado":
@@ -102,13 +102,16 @@ def procesar_mensaje_interno(
                 return
             lineas_carrito, total_carrito = validadas
 
-            pedido_dict, respuesta_pey, _ = crear_orden_fn(
+            pedido_dict, respuesta_pey, motivo = crear_orden_fn(
                 negocio_id=negocio_id,
                 telefono=telefono,
                 lineas=lineas_carrito,
                 total=total_carrito,
+                carrito_token=token_boton,
             )
-            if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
+            if motivo == CARRITO_USADO:
+                enviar_texto_fn(telefono, "No encuentro un pedido por confirmar. Envíalo desde el catálogo.")
+            elif isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
                 enviar_texto_fn(telefono, "Recibimos tu pedido y estamos verificando tu cobro. No realices ningún pago todavía; te avisaremos en cuanto esté confirmado.")
             elif respuesta_pey is None or pedido_dict is None:
                 enviar_texto_fn(telefono, "No pudimos generar tu cobro en este momento. Intenta de nuevo en unos minutos.")

@@ -143,8 +143,12 @@ def _token_valido(token: str, token_hash: str) -> bool:
     )
 
 
-def reclamar_carrito(session_factory, negocio_id: int, telefono: str, token: str):
-    """Consume el carrito si el token coincide. Devuelve (estado, lineas, total)."""
+def leer_carrito(session_factory, negocio_id: int, telefono: str, token: str):
+    """Devuelve (estado, lineas, total) sin consumir el carrito.
+
+    Se borra en la misma transacción que crea el pedido: si algo falla
+    antes, el reintento de Meta todavía lo encuentra.
+    """
     with session_factory() as db:
         carrito = _obtener_carrito(db, negocio_id, telefono)
         if carrito is None:
@@ -157,8 +161,6 @@ def reclamar_carrito(session_factory, negocio_id: int, telefono: str, token: str
             return "expirado", None, None
         lineas = leer_lineas_carrito(carrito.lineas_json)
         total = carrito.total
-        db.delete(carrito)
-        db.commit()
         if lineas is None:
             return "no_encontrado", None, None
         return "ok", lineas, Decimal(str(total))

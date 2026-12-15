@@ -1,6 +1,7 @@
 import hashlib
 import os
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -150,6 +151,31 @@ class TestBloque7Carrito(unittest.TestCase):
         self._click("confirmar", token, "click-2")
         self.assertEqual(self._num_pedidos(), 1)
         self.assertIn("No encuentro", self._ultimo_texto())
+
+    def test_fallo_al_crear_el_pedido_conserva_el_carrito(self):
+        token = self._orden()
+        with mock.patch.object(
+            backend, "_generar_folio_y_ref", side_effect=RuntimeError("BD caída")
+        ):
+            with self.assertRaises(RuntimeError):
+                self._click("confirmar", token, "click-1")
+        self.assertIsNotNone(self._carrito())
+
+        # Meta reenvía el mismo mensaje.
+        self._click("confirmar", token, "click-1")
+        self.assertEqual(self._num_pedidos(), 1)
+        self.assertIsNone(self._carrito())
+
+    def test_un_carrito_solo_crea_un_pedido(self):
+        token = self._orden()
+        lineas = [{"producto_id": self.producto_id, "cantidad": 1,
+                   "precio_unitario": Decimal("50.00")}]
+        orden = (self.negocio_id, TELEFONO, lineas, Decimal("50.00"))
+        primero, _, _ = backend.crear_orden_y_cobrar(*orden, carrito_token=token)
+        segundo, _, _ = backend.crear_orden_y_cobrar(*orden, carrito_token=token)
+        self.assertIsNotNone(primero)
+        self.assertIsNone(segundo)
+        self.assertEqual(self._num_pedidos(), 1)
 
     def test_boton_viejo_no_consumo_carrito_nuevo(self):
         token_viejo = self._orden("wamid-vieja")

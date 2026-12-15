@@ -17,7 +17,9 @@ from sqlalchemy.exc import IntegrityError
 
 from ..logging_config import enmascarar_ref
 from ..utilidades import imagen_del_qr, serializar_respuesta_pey
+from .carrito import hash_token_carrito
 from ..models import (
+    CarritoPendiente,
     CuentaCobro,
     Membresia,
     Negocio,
@@ -41,6 +43,8 @@ ESTADO_CANCELADA = "CANCELADA"
 
 # Capacidad de las columnas de importe, Numeric(10, 2).
 MAX_TOTAL = Decimal("99999999.99")
+
+CARRITO_USADO = "El carrito ya se confirmó o se reemplazó"
 
 
 def obtener_negocio_para_whatsapp(db, phone_number_id: str | None) -> Negocio | None:
@@ -602,6 +606,7 @@ def crear_orden_y_cobrar(
     simulado: bool,
     pedir_cobro_fn,
     generar_folio_fn=None,
+    carrito_token: str | None = None,
 ):
     ahora = datetime.now(timezone.utc)
     expira = ahora + timedelta(seconds=vigencia_segundos)
@@ -625,6 +630,14 @@ def crear_orden_y_cobrar(
         pedido = None
         for intento in range(3):
             try:
+                if carrito_token is not None and not db.execute(
+                    delete(CarritoPendiente).where(
+                        CarritoPendiente.negocio_id == negocio.id,
+                        CarritoPendiente.telefono_cliente == telefono,
+                        CarritoPendiente.token_hash == hash_token_carrito(carrito_token),
+                    )
+                ).rowcount:
+                    return None, None, CARRITO_USADO
                 folio, num_ref = generar_folio_fn(db, negocio.id)
                 pedido = Pedido(
                     negocio_id=negocio.id,
