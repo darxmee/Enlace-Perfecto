@@ -14,7 +14,7 @@ WORKDIR /app
 RUN groupadd --system appuser && useradd --system --gid appuser --create-home appuser
 
 COPY --from=builder /install /usr/local
-COPY backend.py alembic.ini ./
+COPY backend.py demo.py alembic.ini ./
 COPY alembic ./alembic
 COPY enlace_perfecto ./enlace_perfecto
 COPY frontend ./frontend

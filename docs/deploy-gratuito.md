@@ -112,6 +112,10 @@ Cuando tengas la URL pública de Render:
   https://TU-SERVICIO/webhooks/pey
   ```
 
+  Se configura en la API key, en **Desarrollador** de
+  https://portal.pey.mx. Pey muestra el secreto una sola vez: guárdalo en
+  `PEY_WEBHOOK_SECRET`. Cada API key admite una sola URL de webhook.
+
 - **Meta/WhatsApp:** configura la suscripción de webhooks hacia
 
   ```text
@@ -149,15 +153,15 @@ Y desde el navegador:
 | Registro devuelve 409 | Ya existe un usuario | Usa **Iniciar sesión**; el primer registro ya se cerró |
 | Primera visita muy lenta | Servicio gratuito dormido | Espera el wake-up y verifica el ping de UptimeRobot |
 | Supabase no responde tras días | Proyecto gratuito en pausa por inactividad | Entra al dashboard de Supabase y restaura/activa el proyecto |
-| Cobro Pey no se crea | Faltan `PEY_*` reales o datos aún sin validar con Pey | Revisa logs y el contrato real del payload de Pey |
+| Cobro Pey no se crea | Faltan `PEY_*` reales, o la cuenta de cobro aún no está activa en Pey | Revisa los logs, el estado de la cuenta en el portal de Pey y su ID en **Configuración** |
 | WhatsApp no responde | Faltan `WHATSAPP_*`, catálogo/SKU o webhook de Meta | Revisa logs, suscripción de webhooks y que el SKU exista en tu catálogo |
 
 ## Antes de una demo con jueces
 
 - Haz el smoke test de la sección 6.
 - Deja el panel abierto unos minutos para confirmar el polling de pedidos.
-- Si probarás un cobro real: negocio con `CuentaCobro` activa en BD,
-  productos con SKU coincidente con el catálogo de WhatsApp, y webhook de
+- Si probarás un cobro real: ID de la cuenta de Pey guardado en
+  **Configuración → Conexiones** del panel, productos con SKU coincidente con el catálogo de WhatsApp, y webhook de
   Pey apuntando a tu dominio público.
 - Ten a mano los logs de Render: ahí se ven migraciones, webhooks de Pey y
   errores de WhatsApp/Pey sin exponer payloads completos.

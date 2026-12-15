@@ -26,7 +26,9 @@ services:
       AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:-dev-local-secret-change-me}
       DATABASE_URL: postgresql+psycopg://${DB_USER:-enlace_app}:${DB_PASSWORD:-enlace_dev_password}@db:5432/${DB_NAME:-enlace_perfecto}
       PEY_API_KEY: ${PEY_API_KEY:-}
-      PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:-}
+      # Solo desarrollo local: permite firmar los pagos simulados de demo.py.
+      PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:-whsec_ZW5sYWNlLXBlcmZlY3RvLXNvbG8tZGVzYXJyb2xsbyE=}
+      MODO_SIMULADO: ${MODO_SIMULADO:-false}
       PEY_URL_COBRO: ${PEY_URL_COBRO:-https://api.pey.mx/codi/qr}
       WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}

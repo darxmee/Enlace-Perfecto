@@ -14,6 +14,10 @@ services:
       - .env
     environment:
       FLASK_ENV: production
+      MODO_SIMULADO: "false"
+      # Obligatorias aquí para no heredar los valores de desarrollo.
+      AUTH_TOKEN_SECRET: ${AUTH_TOKEN_SECRET:?AUTH_TOKEN_SECRET es requerida}
+      PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:?PEY_WEBHOOK_SECRET es requerida}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es requerida y debe incluir sslmode=require, verify-ca o verify-full}
     restart: unless-stopped
     ports: !override

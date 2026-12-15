@@ -25,8 +25,8 @@ En la práctica, el flujo es:
 2. El sistema ignora el precio que venga en el mensaje y calcula el total con los **precios de la base de datos del negocio**.
 3. Le muestra un resumen con botones **Confirmar / Cancelar** dentro de WhatsApp.
 4. Al confirmar, crea la orden `PENDIENTE` y pide a **Pey** un QR CoDi.
-5. Envía el QR al cliente por WhatsApp.
-6. Cuando Pey confirma el webhook, el sistema valida **firma, monto exacto, estado y vigencia**, y marca la orden `PAGADO`.
+5. Envía el QR al cliente por WhatsApp. El negocio también puede mostrarlo desde el panel.
+6. Cuando Pey confirma el webhook, el sistema valida **firma, monto exacto, estado y vigencia**, y marca la orden `PAGADO`. Si algo no cuadra, el pago queda **en revisión**.
 7. El negocio la prepara, la marca `LISTO` y después `ENTREGADO` desde el panel.
 
 Todo cambio de estado queda registrado con usuario, negocio, fecha y detalle.
@@ -62,7 +62,8 @@ flowchart LR
 ### Cobro con Pey / CoDi
 
 - Generación de QR por pedido.
-- Persistencia de la URL del QR y de la respuesta de Pey para conciliación.
+- Persistencia de la imagen y el identificador del QR, y de la respuesta de Pey, para conciliación.
+- Pagos que no cuadran (tardíos, con otro monto, repetidos o sin pedido) conservados en revisión, con aviso al cliente.
 - Webhook verificado con `standardwebhooks`.
 - Validación de monto exacto, estado `PENDIENTE` y vigencia.
 - Idempotencia por evento de webhook y por transacción.
@@ -89,6 +90,9 @@ El panel incluye:
 - KPIs por estado con conteo y monto: por cobrar, pagados, listos y entregados.
 - Filtros por estado.
 - Tarjetas con folio, productos, monto, hora, teléfono y tiempo restante de pago.
+- **Ver QR** en los pedidos por cobrar.
+- Pagos en revisión, con monto esperado, monto recibido y motivo.
+- Configuración para el dueño: productos, número de WhatsApp y cuenta de Pey.
 - Acciones **Ya está listo** y **Marcar entregado**.
 - Refresco automático cada 10 segundos.
 
@@ -99,7 +103,7 @@ El panel incluye:
 - Firmas de webhook: HMAC-SHA256 para WhatsApp y `standardwebhooks` para Pey, con fallo cerrado si falta el secreto.
 - Precios calculados en servidor, nunca desde el mensaje del cliente.
 - Carrito con token hasheado, TTL y revalidación de precio/producto al confirmar.
-- Folio único por negocio y `num_ref` aleatorio de 12 dígitos.
+- Folio único por negocio y `num_ref` aleatorio de 7 dígitos, el máximo que acepta Pey.
 - FK compuesta que impide ligar un pedido a la cuenta de cobro de otro negocio.
 - No se guarda el payload completo de webhooks: solo su hash SHA-256.
 - Límite de 1 MB por petición, validación de teléfono/items/cantidades, paginación y rate limiting en BD para login y creación de órdenes.
@@ -112,6 +116,7 @@ El panel incluye:
 
 ```text
 backend.py                     # Composition root: app Flask, rutas y wrappers
+demo.py                        # Pedidos y pagos simulados, solo en local
 enlace_perfecto/
 ├── configuracion.py           # Variables de entorno y guardas de producción
 ├── database.py                # Engine y sesiones SQLAlchemy
@@ -125,6 +130,7 @@ enlace_perfecto/
 │   └── pey.py                 # Cliente HTTP de Pey + lectura del webhook
 └── services/
     ├── carrito.py             # Carrito persistente y revalidación
+    ├── negocio.py             # Productos y conexiones del negocio
     ├── pedidos.py             # Pedidos, pagos, listos, entregas y expiraciones
     ├── webhooks.py            # Reclamo idempotente de eventos
     └── whatsapp.py            # Orquestación de mensajes entrantes
@@ -188,6 +194,29 @@ Luego abre:
 - Tutorial: http://127.0.0.1:5000/tutorial
 - Panel: http://127.0.0.1:5000/panel
 
+### Demo sin llaves de Pey
+
+Arranca la app con `MODO_SIMULADO=true`, crea tu cuenta en el panel y agrega al menos un producto en **Configuración**. Después:
+
+```bash
+MODO_SIMULADO=true docker compose up -d --build
+
+docker compose exec app python demo.py pedido          # crea un pedido
+docker compose exec app python demo.py pago            # lo paga
+docker compose exec app python demo.py pago --monto 1  # pago que no cuadra: queda en revisión
+```
+
+Con Python local usa los mismos comandos sin `docker compose exec app`, con `MODO_SIMULADO=true` y un `PEY_WEBHOOK_SECRET` válido (`whsec_` seguido de base64) en `.env`. El aviso simulado se firma y pasa por el mismo webhook que los de Pey. `demo.py` no corre en producción.
+
+### Cobros reales con Pey
+
+Pey no tiene entorno de pruebas: se prueba en producción con montos mínimos.
+
+1. Crea tu perfil y una cuenta de cobro CoDi en [portal.pey.mx](https://portal.pey.mx). El registro de la CLABE puede tardar hasta 5 días hábiles.
+2. Crea una API key ligada a esa cuenta y ponla en `PEY_API_KEY`.
+3. Configura en esa API key el webhook `https://TU-DOMINIO/webhooks/pey` y guarda su secreto en `PEY_WEBHOOK_SECRET`. Cada API key admite una sola URL.
+4. Guarda el ID de la cuenta de cobro en **Configuración → Conexiones**.
+
 ---
 
 ## Variables de entorno
@@ -197,7 +226,7 @@ Ver [`/.env.example`](.env.example) para la plantilla completa. Grupos principal
 | Grupo | Variables |
 |---|---|
 | App | `FLASK_ENV`, `AUTH_TOKEN_SECRET`, `LOG_LEVEL`, límites de rate limiting |
-| Pey | `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `PEY_URL_COBRO` |
+| Pey | `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `PEY_URL_COBRO`, `MODO_SIMULADO`, `VIGENCIA_SEGUNDOS` (mínimo 360 con Pey) |
 | WhatsApp/Meta | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERSION_API` |
 | Base de datos | `DATABASE_URL` o `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSLMODE`, `DB_ECHO` |
 
@@ -222,6 +251,11 @@ Notas:
 | `GET /api/me` | Usuario actual y sus negocios/membresías activas | Bearer |
 | `POST /api/orders` | Crear orden y cobro para un negocio propio | Bearer + membresía |
 | `GET /api/pedidos?negocio_id=&limit=&offset=` | Listar pedidos del negocio | Bearer + membresía |
+| `GET /api/pedidos/<id>/qr` | Imagen del QR de un pedido por cobrar | Bearer + membresía |
+| `GET /api/negocios/<id>/pagos-en-revision` | Últimos 100 pagos que no cuadran | Bearer + membresía |
+| `GET/PUT /api/negocios/<id>/configuracion` | Productos y conexiones del negocio | Bearer + `OWNER` |
+| `POST /api/negocios/<id>/productos` | Crear producto | Bearer + `OWNER` |
+| `PUT /api/negocios/<id>/productos/<id>` | Editar o desactivar producto | Bearer + `OWNER` |
 | `POST /api/pedidos/<id>/listo` | `PAGADO → LISTO` y aviso por WhatsApp | Bearer + membresía |
 | `POST /api/pedidos/<id>/entregar` | `PAGADO/LISTO → ENTREGADO` | Bearer + membresía |
 | `GET/POST /webhooks/whatsapp` | Verificación y recepción de mensajes de Meta | Firma/HMAC |
@@ -279,12 +313,13 @@ Eso usa una BD externa por `DATABASE_URL`; el servicio `db` local queda bajo el 
 
 ## Estado actual y limitaciones conocidas
 
-- Los contratos con Pey están implementados, pero los nombres exactos de campos de request/respuesta y del webhook deben validarse contra el ambiente real de Pey.
-- La URL del QR se acepta solo por HTTPS; falta una allowlist de dominios cuando se confirmen los hosts reales de Pey.
-- El alta de negocios posteriores, invitaciones de trabajadores, productos y cuentas de cobro Pey todavía requieren provisión por BD/scripts; el bootstrap público solo crea la primera cuenta.
+- La integración sigue la [documentación de Pey](https://docs.pey.mx/), pero falta confirmarla con un cobro real.
+- Guardar la cuenta de Pey en el panel no comprueba con Pey que exista o esté activa.
+- El alta de negocios posteriores y las invitaciones de trabajadores todavía requieren provisión por BD/scripts; el bootstrap público solo crea la primera cuenta.
 - No hay reset de contraseña, revocación individual de sesiones ni permisos diferenciados entre `OWNER` y `WORKER`.
 - Los avisos por WhatsApp son síncronos y sin outbox de reintentos; si Meta falla, el estado en BD manda y el aviso puede perderse.
-- Un pago ambiguo de Pey queda en revisión, pero aún falta bandeja de conciliación/alertas para operarlo a escala.
+- Los pagos en revisión se consultan en el panel, pero todavía no se pueden aceptar ni devolver desde ahí.
+- Los mensajes de WhatsApp salen siempre del número configurado en el servidor, aunque haya varios negocios.
 - El panel se actualiza por polling cada 10 segundos, no por WebSockets.
 - Los planes gratuitos de hosting/BD pueden dormirse o pausarse; la ruta gratuita está pensada para demo de hackathon.
 
