@@ -1,5 +1,5 @@
 # Blueprint de Render (plan gratuito) para hackathon.
-# La BD va en Supabase: pega su connection string directa en DATABASE_URL
+# La BD va en Supabase: pega la connection string del Session pooler en DATABASE_URL
 # (debe incluir sslmode=require, p. ej. ...?sslmode=require).
 services:
   - type: web

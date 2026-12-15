@@ -23,8 +23,9 @@ Netlify para esta ruta.
 1. Entra a https://supabase.com/dashboard y crea un proyecto gratuito.
 2. Elige la región disponible más cercana a Oregon/US West, la misma región
    del servicio de Render, para reducir latencia app↔BD.
-3. Cuando termine de provisionar, ve a **Connect → Connection string →
-   Direct connection** (puerto `5432`).
+3. Cuando termine de provisionar, ve a **Connect → Session pooler**
+   (puerto `5432`, host `...pooler.supabase.com`). No uses **Direct
+   connection**: solo funciona por IPv6 y Render se conecta por IPv4.
 4. Copia la URI completa y asegúrate de que termine con:
 
    ```text
@@ -36,6 +37,8 @@ Netlify para esta ruta.
 5. Guarda esa URI como secreto. Nunca la pongas en el frontend ni en git.
    No uses la `service_role` key en la app: la app solo necesita la URL de
    PostgreSQL.
+6. Desactiva la **Data API** en la configuración del proyecto. Esta app no la
+   usa, y así las tablas no quedan expuestas por esa vía.
 
 ## 2. Despliega en Render desde el Blueprint
 
