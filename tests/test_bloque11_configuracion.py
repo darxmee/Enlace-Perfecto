@@ -137,6 +137,7 @@ class TestConfiguracionNegocio(unittest.TestCase):
     def test_nombre_y_sku(self):
         for cambios in (
             {"nombre": " "}, {"nombre": "x" * 151}, {"nombre": None}, {"nombre": "a\x00b"},
+            {"nombre": "a\ud800"},
             {"sku": "x" * 65}, {"sku": 5}, {"activo": "si"},
         ):
             with self.subTest(cambios=cambios):
@@ -148,6 +149,56 @@ class TestConfiguracionNegocio(unittest.TestCase):
             with self.subTest(cambios=cambios):
                 respuesta = self._pedir("POST", "productos", self._producto(**cambios))
                 self.assertEqual(respuesta.status_code, 409)
+
+    def test_desactivar_no_restaura_otros_datos(self):
+        producto = self._crear()
+        ruta = f"productos/{producto['id']}"
+        self._pedir("PUT", ruta, self._producto(precio="90.00"))
+        respuesta = self._pedir("PUT", ruta, {"activo": False})
+        self.assertEqual(
+            respuesta.get_json(), {**producto, "precio": "90.00", "activo": False}
+        )
+
+    def test_identificador_fuera_de_rango(self):
+        cabeceras = {"Authorization": f"Bearer {self.tokens['owner']}"}
+        self.assertEqual(
+            self._pedir("PUT", f"productos/{10**12}", self._producto()).status_code, 404
+        )
+        for ruta, metodo in (("qr", "GET"), ("listo", "POST"), ("entregar", "POST")):
+            respuesta = self.cliente.open(
+                f"/api/pedidos/{10**12}/{ruta}", method=metodo, headers=cabeceras
+            )
+            self.assertEqual(respuesta.status_code, 404, ruta)
+
+    def test_total_excesivo(self):
+        for i in (1, 2):
+            self._crear(nombre=f"Caro {i}", sku=f"C{i}", precio="99999.99")
+        with mock.patch.object(backend, "MODO_SIMULADO", True):
+            respuesta = self.cliente.post(
+                "/api/orders",
+                json={"negocio_id": self.uno, "telefono": "5219990000000",
+                      "items": [{"sku": f"C{i}", "cantidad": 1000} for i in (1, 2)]},
+                headers={"Authorization": f"Bearer {self.tokens['owner']}"},
+            )
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIn("total", respuesta.get_json()["error"])
+
+    def test_total_excesivo_por_whatsapp_se_avisa(self):
+        for i in (1, 2):
+            self._crear(nombre=f"Caro {i}", sku=f"C{i}", precio="99999.99")
+        self._pedir("PUT", "configuracion",
+                    {"whatsapp_phone_number_id": "555", "bank_account_id": "b"})
+        textos = []
+        with mock.patch.object(backend, "enviar_texto", lambda tel, msg: textos.append(msg)):
+            backend.procesar_mensaje_whatsapp(
+                {"id": "m1", "from": "5219990000000", "type": "order", "order": {
+                    "product_items": [
+                        {"product_retailer_id": f"C{i}", "quantity": 1000} for i in (1, 2)
+                    ]}},
+                phone_number_id="555",
+            )
+        self.assertEqual(len(textos), 1)
+        self.assertIn("demasiado grande", textos[0])
 
     def test_editar_puede_cambiar_mayusculas_del_mismo_producto(self):
         producto = self._crear()

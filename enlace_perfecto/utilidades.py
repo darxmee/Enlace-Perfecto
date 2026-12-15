@@ -49,7 +49,9 @@ def imagen_del_qr(respuesta_pey: dict) -> str | None:
         png = base64.b64decode(valor, validate=True)
     except ValueError:
         return None
-    return valor if png.startswith(b"\x89PNG\r\n\x1a\n") else None
+    # IEND es el último bloque de un PNG: sin él, la imagen llegó cortada.
+    completo = png.startswith(b"\x89PNG\r\n\x1a\n") and b"IEND" in png
+    return valor if completo else None
 
 
 def serializar_respuesta_pey(respuesta_pey) -> str | None:

@@ -16,7 +16,7 @@ from enlace_perfecto.database import Base
 from enlace_perfecto.models import CuentaCobro, Negocio, Pedido, Producto
 from enlace_perfecto.utilidades import imagen_del_qr
 
-PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x").decode()
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"IEND").decode()
 TELEFONO = "5219990000000"
 
 
@@ -27,7 +27,8 @@ class TestContratoPey(unittest.TestCase):
         con_saltos = "data:image/png;charset=utf-8;base64," + PNG[:8] + "\r\n" + PNG[8:]
         self.assertEqual(imagen_del_qr({"qrImage": con_saltos}), PNG)
         gif = base64.b64encode(b"GIF89a").decode()
-        for malo in (None, "", "no-base64", "ñ", 5, gif):
+        cortado = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"IHDR").decode()
+        for malo in (None, "", "no-base64", "ñ", 5, gif, cortado):
             with self.subTest(malo=malo):
                 self.assertIsNone(imagen_del_qr({"qrImage": malo}))
 

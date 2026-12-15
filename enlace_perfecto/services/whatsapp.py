@@ -4,6 +4,8 @@ Las dependencias (persistencia, carrito, cobro y envíos) se inyectan
 desde `backend.py` para preservar compatibilidad con parches/tests.
 """
 
+from .pedidos import MAX_TOTAL
+
 
 def procesar_mensaje_interno(
     mensaje: dict,
@@ -55,6 +57,9 @@ def procesar_mensaje_interno(
             enviar_texto_fn(telefono, "No pude reconocer los productos de tu pedido. Intenta de nuevo desde el catálogo.")
             return
         if not telefono:
+            return
+        if total > MAX_TOTAL:
+            enviar_texto_fn(telefono, "Tu pedido es demasiado grande. Reduce la cantidad de productos e intenta de nuevo.")
             return
 
         token_carrito = guardar_carrito_fn(negocio_id, telefono, lineas, total)

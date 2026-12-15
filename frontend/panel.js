@@ -416,12 +416,12 @@ function tarjetaProducto(producto) {
   alternar.textContent = producto.activo ? "Desactivar" : "Activar";
   alternar.setAttribute("aria-label", `${alternar.textContent} ${producto.nombre}`);
   alternar.addEventListener("click", async () => {
-    const { id, ...datos } = producto;
+    const { id } = producto;
     const guardado = await guardarConfig(
       alternar,
       `productos/${id}`,
       "PUT",
-      { ...datos, activo: !producto.activo },
+      { activo: !producto.activo },
       `${producto.nombre} quedó ${producto.activo ? "inactivo" : "activo"}.`
     );
     if (!guardado) return;
@@ -485,7 +485,8 @@ async function cargarMe() {
 
   if (!estado.negocios.length) {
     estado.negocioId = null;
-    renderizar([]);
+    limpiarNegocio();
+    mostrarPanel();
     mostrarError(els.panelError, "Tu usuario no tiene un negocio activo asignado.");
     return;
   }

@@ -25,6 +25,10 @@ def _texto(valor, campo: str, maximo: int) -> str | None:
         return None
     if not isinstance(valor, str) or len(valor.strip()) > maximo or "\x00" in valor:
         raise DatoInvalido(f"{campo}: escribe un texto de hasta {maximo} caracteres")
+    try:
+        valor.encode()
+    except UnicodeEncodeError as error:
+        raise DatoInvalido(f"{campo}: contiene caracteres no válidos") from error
     return valor.strip() or None
 
 
@@ -86,14 +90,10 @@ def guardar_conexiones(session_factory, negocio_id: int, datos: dict) -> dict:
         return leer_configuracion(db, negocio_id)
 
 
-def guardar_producto(
-    session_factory, negocio_id: int, datos: dict, producto_id: int | None = None
-) -> dict | None:
-    """Crea o edita un producto. None si `producto_id` no es de este negocio."""
+def _validar_producto(datos: dict) -> dict:
     nombre = _texto(datos.get("nombre"), "Nombre", 150)
     if nombre is None:
         raise DatoInvalido("Escribe el nombre del producto")
-    sku = _texto(datos.get("sku"), "SKU", 64)
     precio = datos.get("precio")
     if (
         not isinstance(precio, str)
@@ -104,29 +104,41 @@ def guardar_producto(
     activo = datos.get("activo", True)
     if not isinstance(activo, bool):
         raise DatoInvalido("activo debe ser verdadero o falso")
+    return {
+        "nombre": nombre,
+        "sku": _texto(datos.get("sku"), "SKU", 64),
+        "precio": Decimal(precio),
+        "activo": activo,
+    }
 
+
+def guardar_producto(
+    session_factory, negocio_id: int, datos: dict, producto_id: int | None = None
+) -> dict | None:
+    """Crea un producto o edita los campos recibidos.
+
+    None si `producto_id` no es de este negocio.
+    """
     with session_factory() as db:
+        # Bloquear el negocio: dos altas a la vez no deben repetir el nombre.
+        db.scalar(select(Negocio.id).where(Negocio.id == negocio_id).with_for_update())
+        productos = db.scalars(select(Producto).where(Producto.negocio_id == negocio_id)).all()
         if producto_id is None:
             producto = Producto(negocio_id=negocio_id)
         else:
-            producto = db.get(Producto, producto_id)
-            if producto is None or producto.negocio_id != negocio_id:
+            producto = next((p for p in productos if p.id == producto_id), None)
+            if producto is None:
                 return None
+            datos = {**_serializar_producto(producto), **datos}
+        campos = _validar_producto(datos)
+
         # Los pedidos buscan el nombre sin distinguir mayúsculas: dos nombres
         # así de parecidos cobrarían el precio equivocado.
-        otros = db.scalars(
-            select(Producto.nombre).where(
-                Producto.negocio_id == negocio_id, Producto.id != producto_id
-            )
-            if producto_id is not None
-            else select(Producto.nombre).where(Producto.negocio_id == negocio_id)
-        )
-        if nombre.lower() in {otro.strip().lower() for otro in otros}:
+        nombre = campos["nombre"].lower()
+        if any(p.nombre.strip().lower() == nombre for p in productos if p is not producto):
             raise Conflicto("Ya tienes un producto con ese nombre")
-        producto.nombre = nombre
-        producto.sku = sku
-        producto.precio = Decimal(precio)
-        producto.activo = activo
+        for campo, valor in campos.items():
+            setattr(producto, campo, valor)
         db.add(producto)
         try:
             db.commit()

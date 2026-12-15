@@ -14,7 +14,7 @@ from enlace_perfecto.database import Base
 from enlace_perfecto.models import CuentaCobro, Negocio, PagoEnRevision, Pedido, Producto, WebhookEvento
 
 
-PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x").decode()
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"IEND").decode()
 
 
 def _ahora():

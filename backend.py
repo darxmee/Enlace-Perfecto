@@ -622,6 +622,9 @@ def api_crear_orden():
     if not lineas:
         return jsonify(error="Falta telefono o productos válidos", desconocidos=desconocidos), 400
 
+    if total > pedidos_service.MAX_TOTAL:
+        return jsonify(error="El total del pedido es demasiado grande"), 400
+
     pedido_dict, respuesta_pey, motivo = crear_orden_y_cobrar(target_negocio_id, telefono, lineas, total)
     if isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
         return jsonify(error=motivo, pedido=pedido_dict), 502
@@ -728,7 +731,7 @@ def api_crear_producto(negocio_id: int):
     ), 201
 
 
-@app.route("/api/negocios/<int:negocio_id>/productos/<int:producto_id>", methods=["PUT"])
+@app.route("/api/negocios/<int:negocio_id>/productos/<int(max=2147483647):producto_id>", methods=["PUT"])
 @requiere_auth
 def api_editar_producto(negocio_id: int, producto_id: int):
     error = _solo_owner(negocio_id)
@@ -742,7 +745,7 @@ def api_editar_producto(negocio_id: int, producto_id: int):
     return jsonify(producto), 200
 
 
-@app.route("/api/pedidos/<int:pedido_id>/qr", methods=["GET"])
+@app.route("/api/pedidos/<int(max=2147483647):pedido_id>/qr", methods=["GET"])
 @requiere_auth
 def api_qr_pedido(pedido_id: int):
     with SessionLocal() as db:
@@ -773,7 +776,7 @@ def _negocio_id_desde_body(datos: dict):
     return negocio_id, None
 
 
-@app.route("/api/pedidos/<int:pedido_id>/entregar", methods=["POST"])
+@app.route("/api/pedidos/<int(max=2147483647):pedido_id>/entregar", methods=["POST"])
 @requiere_auth
 def api_entregar_pedido(pedido_id: int):
     datos = request.get_json(silent=True) or {}
@@ -792,7 +795,7 @@ def api_entregar_pedido(pedido_id: int):
     return jsonify(pedido=pedido_dict), 200
 
 
-@app.route("/api/pedidos/<int:pedido_id>/listo", methods=["POST"])
+@app.route("/api/pedidos/<int(max=2147483647):pedido_id>/listo", methods=["POST"])
 @requiere_auth
 def api_marcar_listo_pedido(pedido_id: int):
     datos = request.get_json(silent=True) or {}

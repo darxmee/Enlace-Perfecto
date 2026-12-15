@@ -1,5 +1,6 @@
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from unittest import mock
@@ -155,6 +156,15 @@ class TestPagosEnRevision(unittest.TestCase):
         self.assertIsNone(pago.pedido_id)
         self.assertEqual(pago.num_ref, "7654321")
         self.assertEqual(self.textos, [])
+
+    def test_avisos_simultaneos_sin_pedido_no_se_duplican(self):
+        with ThreadPoolExecutor(8) as hilos:
+            for ronda in range(5):
+                list(hilos.map(
+                    lambda i: self._pagar(ref="7654321", tx=f"tx-{ronda}", evento=f"e-{ronda}-{i}"),
+                    range(8),
+                ))
+        self.assertEqual(len(self._revision()), 5)
 
     def test_textos_demasiado_largos_se_conservan_recortados(self):
         for _ in range(2):

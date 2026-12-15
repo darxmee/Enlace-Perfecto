@@ -39,6 +39,9 @@ ESTADO_ENTREGADO = "ENTREGADO"
 ESTADO_EXPIRADA = "EXPIRADA"
 ESTADO_CANCELADA = "CANCELADA"
 
+# Capacidad de las columnas de importe, Numeric(10, 2).
+MAX_TOTAL = Decimal("99999999.99")
+
 
 def obtener_negocio_para_whatsapp(db, phone_number_id: str | None) -> Negocio | None:
     """Identifica el negocio asociado al `phone_number_id` de Meta.
@@ -385,6 +388,9 @@ def _guardar_en_revision(
     db, *, pedido: Pedido | None, num_ref, monto, transaction_id, evento_id, motivo
 ) -> bool:
     """Conserva un pago que no cuadra. False si ese aviso ya estaba guardado."""
+    if pedido is None and transaction_id:
+        # Sin pedido no hay fila que bloquear: serializar por transacción.
+        db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(transaction_id, 0))))
     if db.scalar(select(PagoEnRevision.id).where(_mismo_aviso(evento_id, transaction_id))):
         return False
     try:
