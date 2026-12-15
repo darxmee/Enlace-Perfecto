@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -55,6 +56,9 @@ class TestBloque3Auth(unittest.TestCase):
         auth.SessionLocal = self.Session
         self.enviados = []
         backend.enviar_texto = lambda tel, msg: self.enviados.append((tel, msg))
+        imagen = mock.patch.object(backend, "enviar_imagen", return_value=False)
+        imagen.start()
+        self.addCleanup(imagen.stop)
         backend.MODO_SIMULADO = True  # no llamar a Pey en pruebas
         self._seq = 0
 
