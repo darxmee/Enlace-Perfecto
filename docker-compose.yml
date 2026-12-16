@@ -29,6 +29,8 @@ services:
       # Solo desarrollo local: permite firmar los pagos simulados de demo.py.
       PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:-whsec_ZW5sYWNlLXBlcmZlY3RvLXNvbG8tZGVzYXJyb2xsbyE=}
       MODO_SIMULADO: ${MODO_SIMULADO:-false}
+      DEMO_EMAIL: ${DEMO_EMAIL:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       PEY_URL_COBRO: ${PEY_URL_COBRO:-https://api.pey.mx/codi/qr}
       VIGENCIA_SEGUNDOS: ${VIGENCIA_SEGUNDOS:-600}
       WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}

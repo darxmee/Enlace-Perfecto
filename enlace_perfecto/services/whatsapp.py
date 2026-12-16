@@ -5,7 +5,10 @@ desde `backend.py` para preservar compatibilidad con parches/tests.
 """
 
 from ..utilidades import parse_id
+from .carrito import MAX_FILAS_MENU
 from .pedidos import CARRITO_USADO, MAX_TOTAL
+
+PRODUCTO_NO_DISPONIBLE = "Ese producto ya no está disponible. Escribe hola para ver los demás."
 
 
 def procesar_mensaje_interno(
@@ -25,6 +28,7 @@ def procesar_mensaje_interno(
     enviar_botones_fn,
     enviar_lista_fn,
     productos_menu_fn,
+    producto_disponible_fn,
     sumar_al_carrito_fn,
     pagar_simulado_fn,
     texto_resumen_fn,
@@ -45,7 +49,7 @@ def procesar_mensaje_interno(
     def enviar_menu():
         productos = productos_menu_fn(negocio_id)
         if not productos:
-            enviar_texto_fn(telefono, "¡Hola! Para pedir, abre nuestro catálogo, arma tu carrito y envíalo por aquí.")
+            enviar_texto_fn(telefono, "¡Hola! Por ahora no tenemos productos disponibles.")
             return
         enviar_lista_fn(
             telefono,
@@ -111,9 +115,30 @@ def procesar_mensaje_interno(
 
         elif accion == "producto":
             producto_id = parse_id(token_boton)
-            carrito = producto_id and sumar_al_carrito_fn(negocio_id, telefono, producto_id)
+            producto = producto_id and producto_disponible_fn(negocio_id, producto_id)
+            if not producto:
+                enviar_texto_fn(telefono, PRODUCTO_NO_DISPONIBLE)
+                return
+            enviar_lista_fn(
+                telefono,
+                f"{producto.nombre}: ¿cuántos quieres?",
+                "Elegir cantidad",
+                [
+                    (f"cantidad:{producto_id}:{n}", str(n), f"${producto.precio * n:.2f}")
+                    for n in range(1, MAX_FILAS_MENU + 1)
+                ],
+            )
+
+        elif accion == "cantidad":
+            producto_id, cantidad = map(parse_id, token_boton.partition(":")[::2])
+            carrito = (
+                producto_id
+                and cantidad
+                and cantidad <= MAX_FILAS_MENU
+                and sumar_al_carrito_fn(negocio_id, telefono, producto_id, cantidad)
+            )
             if not carrito:
-                enviar_texto_fn(telefono, "Ese producto ya no está disponible. Escribe hola para ver los demás.")
+                enviar_texto_fn(telefono, PRODUCTO_NO_DISPONIBLE)
                 return
             pedir_confirmacion(*carrito, desde_menu=True)
 

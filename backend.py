@@ -37,6 +37,8 @@ from enlace_perfecto.auth import (
 )
 from enlace_perfecto.configuracion import (
     CART_TTL_SECONDS,
+    DEMO_EMAIL,
+    DEMO_PASSWORD,
     ES_PRODUCCION,
     LOGIN_RATE_LIMIT,
     LOGIN_RATE_WINDOW_SECONDS,
@@ -341,6 +343,7 @@ def avisar_cobro_al_cliente(pedido_dict: dict):
     return pedidos_service.avisar_cobro_al_cliente(
         pedido_dict,
         vigencia_segundos=VIGENCIA_SEGUNDOS,
+        simulado=MODO_SIMULADO,
         enviar_texto_fn=enviar_texto,
         enviar_imagen_fn=enviar_imagen,
     )
@@ -350,7 +353,7 @@ def avisar_cobro_al_cliente(pedido_dict: dict):
 @app.route("/")
 def inicio():
     return jsonify(
-        app="Enlace Perfecto",
+        app="Enlace-Perfecto",
         estado="funcionando",
     )
 
@@ -446,7 +449,7 @@ def _avisar_cobro_en_chat(pedido_dict: dict):
     if MODO_SIMULADO:
         enviar_botones(
             pedido_dict["telefono"],
-            "Esto es una demostración: no se cobra dinero.",
+            "Toca el botón para simular el pago.",
             [(f"pagar:{pedido_dict['id']}", "Simular pago")],
         )
 
@@ -490,8 +493,11 @@ def _procesar_mensaje_whatsapp_interno(mensaje: dict, phone_number_id: str | Non
         enviar_botones_fn=lambda tel, txt, bots: enviar_botones(tel, txt, bots),
         enviar_lista_fn=lambda tel, txt, boton, filas: enviar_lista(tel, txt, boton, filas),
         productos_menu_fn=lambda nid: carrito_service.productos_para_menu(SessionLocal, nid),
-        sumar_al_carrito_fn=lambda nid, tel, pid: carrito_service.sumar_al_carrito(
-            SessionLocal, nid, tel, pid, max_cantidad=MAX_CANTIDAD_POR_ITEM
+        producto_disponible_fn=lambda nid, pid: carrito_service.producto_disponible(
+            SessionLocal, nid, pid
+        ),
+        sumar_al_carrito_fn=lambda nid, tel, pid, n: carrito_service.sumar_al_carrito(
+            SessionLocal, nid, tel, pid, n, max_cantidad=MAX_CANTIDAD_POR_ITEM
         ),
         pagar_simulado_fn=_pagar_simulado,
         texto_resumen_fn=texto_resumen,
@@ -586,6 +592,15 @@ def api_register_primer_usuario():
         usuario={"id": usuario.id, "email": usuario.email},
         negocio={"id": negocio.id, "nombre": negocio.nombre, "rol": "OWNER"},
     ), 201
+
+
+@app.route("/auth/demo", methods=["GET"])
+def api_acceso_demo():
+    """Acceso de ejemplo para el panel. Nunca sale por un enlace público."""
+    local = request.host.rsplit(":", 1)[0] in {"localhost", "127.0.0.1"}
+    if not (local and MODO_SIMULADO and not ES_PRODUCCION and DEMO_EMAIL and DEMO_PASSWORD):
+        return "", 204
+    return jsonify(email=DEMO_EMAIL, password=DEMO_PASSWORD), 200
 
 
 @app.route("/auth/login", methods=["POST"])
@@ -751,13 +766,18 @@ def api_resumen(negocio_id: int):
         return jsonify(error="Sin acceso a este negocio"), 403
     # El navegador manda el inicio de su día: el servidor no conoce su zona horaria.
     try:
-        desde = datetime.fromisoformat(request.args.get("desde", ""))
+        desde, *dias = [
+            datetime.fromisoformat(fecha)
+            for fecha in (request.args.get("desde", ""), *request.args.getlist("dia"))
+        ]
     except ValueError:
-        desde = None
-    if desde is None or desde.tzinfo is None:
-        return jsonify(error="desde debe ser una fecha ISO con zona horaria"), 400
+        desde, dias = None, []
+    if desde is None or any(fecha.tzinfo is None for fecha in (desde, *dias)):
+        return jsonify(error="desde y dia deben ser fechas ISO con zona horaria"), 400
+    if len(dias) > 7 or dias != sorted(dias):
+        return jsonify(error="dia acepta hasta 7 fechas en orden"), 400
     with SessionLocal() as db:
-        resumen = pedidos_service.resumen_de_cobros(db, negocio_id, desde)
+        resumen = pedidos_service.resumen_de_cobros(db, negocio_id, desde, dias)
     return jsonify(**resumen, simulado=MODO_SIMULADO), 200
 
 
@@ -821,6 +841,16 @@ def api_editar_producto(negocio_id: int, producto_id: int):
     if producto is None:
         return jsonify(error="Producto no encontrado"), 404
     return jsonify(producto), 200
+
+
+@app.route("/api/pedidos/<int(max=2147483647):pedido_id>", methods=["GET"])
+@requiere_auth
+def api_detalle_pedido(pedido_id: int):
+    with SessionLocal() as db:
+        pedido = db.get(Pedido, pedido_id)
+        if pedido is None or pedido.negocio_id not in g.negocio_ids:
+            return jsonify(error="Pedido no encontrado"), 404
+        return jsonify(pedidos_service.detalle_de_pedido(db, pedido)), 200
 
 
 @app.route("/api/pedidos/<int(max=2147483647):pedido_id>/qr", methods=["GET"])

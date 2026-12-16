@@ -242,11 +242,14 @@ class TestBloque7Carrito(unittest.TestCase):
         self.assertIn("cambiaron", self._ultimo_texto())
 
     # --- pedido sin catálogo y pago simulado ---------------------------------
-    def _elegir(self, producto_id, msg_id, telefono=TELEFONO):
+    def _elegir(self, producto_id, msg_id, cantidad=1):
+        self._fila(f"cantidad:{producto_id}:{cantidad}", msg_id)
+
+    def _fila(self, id_fila, msg_id):
         backend.procesar_mensaje_whatsapp(
-            {"id": msg_id, "from": telefono, "type": "interactive",
+            {"id": msg_id, "from": TELEFONO, "type": "interactive",
              "interactive": {"type": "list_reply", "list_reply": {
-                 "id": f"producto:{producto_id}", "title": "x"}}},
+                 "id": id_fila, "title": "x"}}},
             phone_number_id=PHONE_NUMBER_ID,
         )
 
@@ -274,7 +277,30 @@ class TestBloque7Carrito(unittest.TestCase):
             db.commit()
         backend.procesar_mensaje_whatsapp(self._mensaje_texto("hola"), phone_number_id=PHONE_NUMBER_ID)
         self.assertEqual(self.listas, [])
-        self.assertIn("catálogo", self._ultimo_texto())
+        self.assertIn("no tenemos productos", self._ultimo_texto())
+
+    def test_elegir_producto_pregunta_la_cantidad(self):
+        self._fila(f"producto:{self.producto_id}", "p1")
+        filas = self.listas[-1]
+        self.assertEqual(len(filas), 10)
+        self.assertEqual(filas[2], (f"cantidad:{self.producto_id}:3", "3", "$150.00"))
+        self.assertIsNone(self._carrito())
+
+        self._elegir(self.producto_id, "c1", 3)
+        self.assertIn("3 x Taco", self.botones[-1][1])
+        self.assertIn("$150.00", self.botones[-1][1])
+
+    def test_cantidad_o_producto_invalidos_no_tocan_el_carrito(self):
+        for i, id_fila in enumerate((
+            f"cantidad:{self.producto_id}:0", f"cantidad:{self.producto_id}:11",
+            f"cantidad:{self.producto_id}:", f"cantidad:{self.producto_id}:-2",
+            "cantidad::3", "cantidad:999999:3", "producto:999999", "producto:",
+        )):
+            with self.subTest(id_fila):
+                self._fila(id_fila, f"malo-{i}")
+                self.assertIn("ya no está disponible", self.textos.pop()[1])
+        self.assertIsNone(self._carrito())
+        self.assertEqual((self.listas, self.botones), ([], []))
 
     def test_elegir_productos_los_suma_al_carrito(self):
         with self.Session() as db:
