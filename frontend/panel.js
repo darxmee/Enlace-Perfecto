@@ -351,8 +351,8 @@ function renderizar(pedidos, pagos, resumen) {
     : !resumen.pagos
       ? "Todavía no hay pagos hoy"
       : resumen.pagos === 1
-        ? "1 pago confirmado por Pey"
-        : `${resumen.pagos} pagos confirmados por Pey`;
+        ? `1 pago ${resumen.simulado ? "simulado" : "confirmado por Pey"}`
+        : `${resumen.pagos} pagos ${resumen.simulado ? "simulados" : "confirmados por Pey"}`;
   els.pendientesHoy.textContent = !resumen
     ? ""
     : resumen.pendientes === 1

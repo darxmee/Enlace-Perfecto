@@ -15,6 +15,9 @@ from sqlalchemy import select
 
 from ..models import CarritoPendiente, Producto
 
+# shortcut: una lista de WhatsApp admite 10 filas, paginar si un negocio vende más.
+MAX_FILAS_MENU = 10
+
 
 def hash_token_carrito(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
@@ -126,6 +129,58 @@ def revalidar_lineas_carrito(db, negocio_id: int, lineas: list[dict], *, max_can
         })
         total += subtotal
     return nuevas, total.quantize(Decimal("0.01"))
+
+
+def productos_para_menu(session_factory, negocio_id: int) -> list[tuple[int, str, Decimal]]:
+    with session_factory() as db:
+        productos = db.scalars(
+            select(Producto)
+            .where(Producto.negocio_id == negocio_id, Producto.activo.is_(True))
+            .order_by(Producto.nombre)
+            .limit(MAX_FILAS_MENU)
+        ).all()
+        return [(p.id, p.nombre, p.precio) for p in productos]
+
+
+def sumar_al_carrito(
+    session_factory, negocio_id: int, telefono: str, producto_id: int, *, max_cantidad: int
+):
+    """Líneas y total del carrito vigente más una unidad del producto, sin guardarlo.
+
+    Usa los precios actuales. Devuelve None si el producto no está disponible.
+    """
+    cantidades: dict[int, int] = {}
+    with session_factory() as db:
+        carrito = _obtener_carrito(db, negocio_id, telefono)
+        if carrito is not None and carrito.expira_en > datetime.now(timezone.utc):
+            for linea in leer_lineas_carrito(carrito.lineas_json) or []:
+                cantidades[linea["producto_id"]] = linea["cantidad"]
+        cantidades[producto_id] = min(cantidades.get(producto_id, 0) + 1, max_cantidad)
+        productos = {
+            p.id: p
+            for p in db.scalars(
+                select(Producto).where(
+                    Producto.id.in_(cantidades),
+                    Producto.negocio_id == negocio_id,
+                    Producto.activo.is_(True),
+                )
+            )
+        }
+    if producto_id not in productos:
+        return None
+    lineas = [
+        {
+            "producto_id": p.id,
+            "sku": p.sku,
+            "nombre": p.nombre,
+            "cantidad": cantidad,
+            "precio_unitario": p.precio,
+            "subtotal": p.precio * cantidad,
+        }
+        for id_, cantidad in cantidades.items()
+        if (p := productos.get(id_)) is not None
+    ]
+    return lineas, sum((l["subtotal"] for l in lineas), Decimal("0.00"))
 
 
 def _obtener_carrito(db, negocio_id: int, telefono: str):

@@ -93,6 +93,37 @@ def enviar_botones(telefono: str, texto: str, botones: list[tuple[str, str]], **
     )
 
 
+def enviar_lista(
+    telefono: str, texto: str, boton: str, filas: list[tuple[str, str, str]], **config
+):
+    """Lista para elegir una opción. Cada fila es (id, título, descripción)."""
+    enviar_a_whatsapp(
+        {
+            "to": telefono,
+            "type": "interactive",
+            "interactive": {
+                "type": "list",
+                "body": {"text": texto},
+                "action": {
+                    "button": boton[:20],
+                    "sections": [{"rows": [
+                        {
+                            "id": id_fila,
+                            "title": titulo[:24],
+                            # Un título cortado se lee completo en la descripción.
+                            "description": (
+                                f"{descripcion} {titulo}" if len(titulo) > 24 else descripcion
+                            )[:72],
+                        }
+                        for id_fila, titulo, descripcion in filas
+                    ]}],
+                },
+            },
+        },
+        **config,
+    )
+
+
 def enviar_imagen(telefono: str, png: bytes, pie_de_foto: str, **config) -> bool:
     media_id = subir_imagen(png, **config)
     if not media_id:

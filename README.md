@@ -21,7 +21,7 @@ Una plataforma que enlace WhatsApp Business con el sistema de pagos CoDi para au
 
 En la práctica, el flujo es:
 
-1. El cliente arma su carrito en el **catálogo de WhatsApp Business** y lo envía.
+1. El cliente arma su carrito en el **catálogo de WhatsApp Business** y lo envía. Si escribe cualquier mensaje, también puede elegir de una lista con los productos del panel (hasta 10), sin catálogo.
 2. El sistema ignora el precio que venga en el mensaje y calcula el total con los **precios de la base de datos del negocio**.
 3. Le muestra un resumen con botones **Confirmar / Cancelar** dentro de WhatsApp.
 4. Al confirmar, crea la orden `PENDIENTE` y pide a **Pey** un QR CoDi.
@@ -209,6 +209,8 @@ docker compose exec app python demo.py pago --monto 1  # pago que no cuadra: que
 Con Python local usa los mismos comandos sin `docker compose exec app`, con `MODO_SIMULADO=true` y un `PEY_WEBHOOK_SECRET` válido (`whsec_` seguido de base64) en `.env`. El aviso simulado se firma y pasa por el mismo webhook que los de Pey. `demo.py` no corre en producción.
 
 El pedido simulado trae un QR de ejemplo marcado **no cobra**. Para mostrar el cobro, abre **Ver QR** en el panel y corre `demo.py pago`: en unos segundos aparece **Pago recibido**.
+
+Con `WHATSAPP_*` configurado, todo se puede hacer en el chat: el cliente escribe, elige, confirma, recibe el QR de ejemplo y toca **Simular pago**. Ese botón solo existe en modo simulado, y el panel muestra esos pagos como simulados.
 
 ### Cobros reales con Pey
 

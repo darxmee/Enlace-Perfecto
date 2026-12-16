@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 
 import backend
+from enlace_perfecto.clients import whatsapp
 from enlace_perfecto.clients.pey import leer_datos_del_pago, pedir_cobro_codi
 from enlace_perfecto.database import Base
 from enlace_perfecto.models import CuentaCobro, Negocio, Pedido, Producto
@@ -70,6 +71,24 @@ class TestContratoPey(unittest.TestCase):
 
     def test_monto_cero_no_se_pierde(self):
         self.assertEqual(leer_datos_del_pago({"amount": 0}, {})[1], 0)
+
+
+class TestEnviarLista(unittest.TestCase):
+    def test_respeta_los_limites_de_meta(self):
+        largo = "Torta de milanesa con todo y aguacate"
+        with mock.patch.object(whatsapp.requests, "post") as post:
+            post.return_value.status_code = 200
+            whatsapp.enviar_lista(
+                "521", "Hola", "Ver productos",
+                [("producto:1", "Taco", "$25.00"), ("producto:2", largo, "$68.00")],
+                token="t", phone_number_id="1", api_version="v26.0",
+            )
+        interactivo = post.call_args.kwargs["json"]["interactive"]
+        self.assertEqual(interactivo["type"], "list")
+        corta, cortada = interactivo["action"]["sections"][0]["rows"]
+        self.assertEqual(corta, {"id": "producto:1", "title": "Taco", "description": "$25.00"})
+        self.assertEqual(cortada["title"], largo[:24])
+        self.assertEqual(cortada["description"], f"$68.00 {largo}")
 
 
 class TestParseId(unittest.TestCase):
