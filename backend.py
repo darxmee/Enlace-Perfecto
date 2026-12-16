@@ -37,6 +37,8 @@ from enlace_perfecto.auth import (
 )
 from enlace_perfecto.configuracion import (
     CART_TTL_SECONDS,
+    DEMO_EMAIL,
+    DEMO_PASSWORD,
     ES_PRODUCCION,
     LOGIN_RATE_LIMIT,
     LOGIN_RATE_WINDOW_SECONDS,
@@ -590,6 +592,15 @@ def api_register_primer_usuario():
         usuario={"id": usuario.id, "email": usuario.email},
         negocio={"id": negocio.id, "nombre": negocio.nombre, "rol": "OWNER"},
     ), 201
+
+
+@app.route("/auth/demo", methods=["GET"])
+def api_acceso_demo():
+    """Acceso de ejemplo para el panel. Nunca sale por un enlace público."""
+    local = request.host.rsplit(":", 1)[0] in {"localhost", "127.0.0.1"}
+    if not (local and MODO_SIMULADO and not ES_PRODUCCION and DEMO_EMAIL and DEMO_PASSWORD):
+        return "", 204
+    return jsonify(email=DEMO_EMAIL, password=DEMO_PASSWORD), 200
 
 
 @app.route("/auth/login", methods=["POST"])

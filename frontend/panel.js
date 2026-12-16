@@ -125,6 +125,15 @@ function mostrarLogin(mensaje) {
   document.title = "Entrar: Enlace-Perfecto";
   mostrarAuth(false);
   mostrarError(els.loginError, mensaje);
+  llenarAccesoDemo();
+}
+
+// Solo una demo local responde con datos; sin ellos, el formulario queda vacío.
+async function llenarAccesoDemo() {
+  const acceso = await api("/auth/demo").catch(() => null);
+  if (!acceso || els.email.value || els.password.value) return;
+  els.email.value = acceso.email;
+  els.password.value = acceso.password;
 }
 
 function mostrarPanel() {

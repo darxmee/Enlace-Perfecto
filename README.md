@@ -233,7 +233,7 @@ Ver [`/.env.example`](.env.example) para la plantilla completa. Grupos principal
 | Grupo | Variables |
 |---|---|
 | App | `FLASK_ENV`, `AUTH_TOKEN_SECRET`, `LOG_LEVEL`, límites de rate limiting |
-| Pey | `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `PEY_URL_COBRO`, `MODO_SIMULADO`, `VIGENCIA_SEGUNDOS` (mínimo 360 con Pey) |
+| Pey | `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `PEY_URL_COBRO`, `MODO_SIMULADO`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `VIGENCIA_SEGUNDOS` (mínimo 360 con Pey) |
 | WhatsApp/Meta | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERSION_API` |
 | Base de datos | `DATABASE_URL` o `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSLMODE`, `DB_ECHO` |
 
@@ -242,6 +242,7 @@ Notas:
 - Nunca subas un `.env` real al repo.
 - En producción (`FLASK_ENV=production`) la BD debe usar `sslmode=require`, `verify-ca` o `verify-full`.
 - `MODO_SIMULADO=true` está prohibido en producción.
+- Con `DEMO_EMAIL` y `DEMO_PASSWORD`, el panel llena el acceso solo. Funciona únicamente en modo simulado y entrando por `localhost` o `127.0.0.1`.
 - `WHATSAPP_VERSION_API` debe revisarse antes de su expiración; hoy está marcada para enero de 2027.
 
 ---
@@ -255,11 +256,13 @@ Notas:
 | `GET /panel` | Panel administrativo del negocio | Público cargar; operar requiere token |
 | `POST /auth/register` | Bootstrap del primer usuario (solo si no hay usuarios) | Rate limited |
 | `POST /auth/login` | Login email/contraseña, devuelve token Bearer | Rate limited |
+| `GET /auth/demo` | Acceso de ejemplo, solo en demo local; si no, 204 | Público |
 | `GET /api/me` | Usuario actual y sus negocios/membresías activas | Bearer |
 | `POST /api/orders` | Crear orden y cobro para un negocio propio | Bearer + membresía |
 | `GET /api/pedidos?negocio_id=&limit=&offset=&abiertos=1` | Listar pedidos del negocio; `abiertos=1` deja solo los que faltan por cobrar o entregar | Bearer + membresía |
+| `GET /api/pedidos/<id>` | Productos del pedido y hora de cada cambio de estado | Bearer + membresía |
 | `GET /api/pedidos/<id>/qr` | Imagen del QR de un pedido por cobrar | Bearer + membresía |
-| `GET /api/negocios/<id>/resumen?desde=` | Cobrado desde esa fecha y monto por cobrar | Bearer + membresía |
+| `GET /api/negocios/<id>/resumen?desde=&dia=` | Cobrado desde esa fecha y monto por cobrar; `dia` se repite, hasta 7 fechas, para ver lo cobrado por día | Bearer + membresía |
 | `GET /api/negocios/<id>/pagos-en-revision` | Últimos 100 pagos que no cuadran | Bearer + membresía |
 | `GET/PUT /api/negocios/<id>/configuracion` | Productos y conexiones del negocio | Bearer + `OWNER` |
 | `POST /api/negocios/<id>/productos` | Crear producto | Bearer + `OWNER` |
