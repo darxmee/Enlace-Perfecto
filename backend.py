@@ -350,7 +350,7 @@ def avisar_cobro_al_cliente(pedido_dict: dict):
 @app.route("/")
 def inicio():
     return jsonify(
-        app="Enlace Perfecto",
+        app="Enlace-Perfecto",
         estado="funcionando",
     )
 

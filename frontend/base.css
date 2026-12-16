@@ -7,17 +7,23 @@
 }
 
 :root {
-  --bosque: #0d4633;
-  --bosque-claro: #1d6b4f;
-  --niebla: #cfe3d9;
-  --papel: #f3f6f4;
-  --tinta: #14211b;
-  --gris: #56655d;
-  --linea: #dae2dd;
-  --ambar: #8a5200;
-  --ambar-fondo: #fff3d9;
-  --rojo: #b3261e;
-  --foco: #2b7fff;
+  --bosque: #043a2b;
+  --bosque-claro: #08734e;
+  --niebla: #c5ecd9;
+  --menta: #d2f3e0;
+  --sol: #ffb81c;
+  --papel: #e6eeea;
+  --tinta: #0a1913;
+  --gris: #43534b;
+  --linea: #bfcec6;
+  --borde: #71857b;
+  --ambar: #713f00;
+  --ambar-fondo: #ffe2a0;
+  --azul: #123f94;
+  --azul-fondo: #d9e6ff;
+  --rojo: #9c1237;
+  --rojo-fondo: #ffdce4;
+  --foco: #1f6feb;
 }
 
 * {
@@ -58,6 +64,14 @@ a {
 :focus-visible {
   outline: 3px solid var(--foco);
   outline-offset: 2px;
+}
+
+/* El azul no se distingue sobre el verde. */
+.barra,
+.saldo,
+.portada,
+.acceso-marca {
+  --foco: var(--sol);
 }
 
 .barra {
@@ -115,17 +129,17 @@ a {
 }
 
 .btn.primary {
-  background: var(--bosque);
+  background: var(--bosque-claro);
   color: #fff;
 }
 
 .btn.primary:hover {
-  background: var(--bosque-claro);
+  background: var(--bosque);
 }
 
 .btn.secondary {
   background: #fff;
-  border-color: #b4c2ba;
+  border-color: var(--borde);
   color: var(--tinta);
 }
 
@@ -134,7 +148,7 @@ a {
 }
 
 .btn:disabled {
-  background: #e3e9e5;
+  background: #d3ddd7;
   border-color: transparent;
   color: var(--gris);
   cursor: not-allowed;

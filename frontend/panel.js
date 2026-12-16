@@ -108,7 +108,7 @@ function mostrarAuth(esRegistro) {
 function mostrarLogin(mensaje) {
   els.loginView.hidden = false;
   els.appView.hidden = true;
-  document.title = "Entrar: Enlace Perfecto";
+  document.title = "Entrar: Enlace-Perfecto";
   mostrarAuth(false);
   mostrarError(els.loginError, mensaje);
 }
@@ -170,7 +170,7 @@ function mostrarVista() {
     if (enlace.dataset.nav === vista) enlace.setAttribute("aria-current", "page");
     else enlace.removeAttribute("aria-current");
   });
-  document.title = `${vista[0].toUpperCase()}${vista.slice(1)}: Enlace Perfecto`;
+  document.title = `${vista[0].toUpperCase()}${vista.slice(1)}: Enlace-Perfecto`;
 }
 
 /* Pedidos y cobros */

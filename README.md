@@ -1,10 +1,10 @@
-# ✨ Enlace Perfecto
+# ✨ Enlace-Perfecto
 
 ### *De la conversación al cobro en un paso con un tablero en tiempo real.*
 
 Proyecto del **Cursor Hackathon México 2026**.
 
-Enlace Perfecto conecta el catálogo de **WhatsApp Business** con cobros **QR CoDi** procesados por **Pey**. El cliente pide y paga sin salir de WhatsApp; el negocio gestiona pedidos pagados desde un panel web y solo prepara productos después de que el pago se confirma.
+Enlace-Perfecto conecta el catálogo de **WhatsApp Business** con cobros **QR CoDi** procesados por **Pey**. El cliente pide y paga sin salir de WhatsApp; el negocio gestiona pedidos pagados desde un panel web y solo prepara productos después de que el pago se confirma.
 
 > **Idea clave:** el cliente vive en WhatsApp. La web es para el negocio:
 > aprender cómo funciona, iniciar sesión y operar sus pedidos.

@@ -30,12 +30,12 @@
 }
 
 .portada .btn {
-  background: #fff;
-  color: var(--bosque);
+  background: var(--sol);
+  color: var(--tinta);
 }
 
 .portada .btn:hover {
-  background: var(--niebla);
+  background: #ffc94f;
 }
 
 .portada .acciones a:not(.btn) {
@@ -85,7 +85,7 @@
   top: 34px;
   bottom: -46px;
   width: 2px;
-  background: #b9cbc1;
+  background: var(--bosque-claro);
 }
 
 .paso h3 {
@@ -123,7 +123,7 @@
 }
 
 .chat {
-  background: #e7f3ec;
+  background: var(--menta);
   border-color: transparent;
   border-radius: 16px 16px 4px 16px;
 }
@@ -147,7 +147,7 @@
 .chat-botones span {
   padding: 9px;
   border-radius: 8px;
-  background: #e7f3ec;
+  background: var(--menta);
 }
 
 .escena-qr {
