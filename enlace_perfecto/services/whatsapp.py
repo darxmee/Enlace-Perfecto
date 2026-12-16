@@ -4,6 +4,7 @@ Las dependencias (persistencia, carrito, cobro y envíos) se inyectan
 desde `backend.py` para preservar compatibilidad con parches/tests.
 """
 
+from ..utilidades import parse_id
 from .pedidos import CARRITO_USADO, MAX_TOTAL
 
 
@@ -22,9 +23,37 @@ def procesar_mensaje_interno(
     avisar_cobro_fn,
     enviar_texto_fn,
     enviar_botones_fn,
+    enviar_lista_fn,
+    productos_menu_fn,
+    sumar_al_carrito_fn,
+    pagar_simulado_fn,
     texto_resumen_fn,
     max_items: int,
 ):
+    def pedir_confirmacion(lineas, total, *, desde_menu=False):
+        if total > MAX_TOTAL:
+            enviar_texto_fn(telefono, "Tu pedido es demasiado grande. Reduce la cantidad de productos e intenta de nuevo.")
+            return
+        token_carrito = guardar_carrito_fn(negocio_id, telefono, lineas, total)
+        botones = [(f"confirmar:{token_carrito}", "Confirmar")]
+        if desde_menu:
+            botones.append(("agregar:", "Agregar otro"))
+        botones.append((f"cancelar:{token_carrito}", "Cancelar"))
+        texto = "Este es tu pedido:\n\n" + texto_resumen_fn(lineas, total) + "\n\n¿Lo confirmas?"
+        enviar_botones_fn(telefono, texto, botones)
+
+    def enviar_menu():
+        productos = productos_menu_fn(negocio_id)
+        if not productos:
+            enviar_texto_fn(telefono, "¡Hola! Para pedir, abre nuestro catálogo, arma tu carrito y envíalo por aquí.")
+            return
+        enviar_lista_fn(
+            telefono,
+            "¡Hola! ¿Qué te gustaría pedir?",
+            "Ver productos",
+            [(f"producto:{id_}", nombre, f"${precio:.2f}") for id_, nombre, precio in productos],
+        )
+
     telefono = mensaje.get("from")
     tipo = mensaje.get("type")
 
@@ -58,47 +87,56 @@ def procesar_mensaje_interno(
             return
         if not telefono:
             return
-        if total > MAX_TOTAL:
-            enviar_texto_fn(telefono, "Tu pedido es demasiado grande. Reduce la cantidad de productos e intenta de nuevo.")
-            return
-
-        token_carrito = guardar_carrito_fn(negocio_id, telefono, lineas, total)
-        texto = "Este es tu pedido:\n\n" + texto_resumen_fn(lineas, total) + "\n\n¿Lo confirmas?"
-        enviar_botones_fn(telefono, texto, [
-            (f"confirmar:{token_carrito}", "Confirmar"),
-            (f"cancelar:{token_carrito}", "Cancelar"),
-        ])
+        pedir_confirmacion(lineas, total)
         return
 
     if tipo == "interactive":
-        id_boton = mensaje.get("interactive", {}).get("button_reply", {}).get("id")
+        interactivo = mensaje.get("interactive", {})
+        respuesta = interactivo.get("button_reply") or interactivo.get("list_reply") or {}
+        id_boton = respuesta.get("id")
         accion, _, token_boton = (
             id_boton.partition(":") if isinstance(id_boton, str) else ("", "", "")
         )
         if accion == "cancelar":
             estado_cancelacion = cancelar_carrito_fn(negocio_id, telefono, token_boton)
             if estado_cancelacion == "ok":
-                enviar_texto_fn(telefono, "Pedido cancelado. Cuando quieras, envía uno nuevo desde el catálogo.")
+                enviar_texto_fn(telefono, "Pedido cancelado. Cuando quieras, escribe hola para pedir de nuevo.")
             elif estado_cancelacion == "expirado":
-                enviar_texto_fn(telefono, "Tu pedido por confirmar ya expiró. Envía uno nuevo desde el catálogo.")
+                enviar_texto_fn(telefono, "Tu pedido por confirmar ya expiró. Escribe hola para empezar de nuevo.")
             else:
-                enviar_texto_fn(telefono, "No encuentro un pedido por cancelar. Envíalo desde el catálogo.")
+                enviar_texto_fn(telefono, "No encuentro un pedido por cancelar. Escribe hola para empezar.")
+
+        elif accion == "agregar":
+            enviar_menu()
+
+        elif accion == "producto":
+            producto_id = parse_id(token_boton)
+            carrito = producto_id and sumar_al_carrito_fn(negocio_id, telefono, producto_id)
+            if not carrito:
+                enviar_texto_fn(telefono, "Ese producto ya no está disponible. Escribe hola para ver los demás.")
+                return
+            pedir_confirmacion(*carrito, desde_menu=True)
+
+        elif accion == "pagar":
+            pedido_id = parse_id(token_boton)
+            if not (pedido_id and pagar_simulado_fn(negocio_id, telefono, pedido_id)):
+                enviar_texto_fn(telefono, "Este pedido ya no está pendiente de pago.")
 
         elif accion == "confirmar":
             estado_carrito, lineas_carrito, total_carrito = leer_carrito_fn(
                 negocio_id, telefono, token_boton
             )
             if estado_carrito == "expirado":
-                enviar_texto_fn(telefono, "Tu pedido por confirmar ya expiró. Envía uno nuevo desde el catálogo.")
+                enviar_texto_fn(telefono, "Tu pedido por confirmar ya expiró. Escribe hola para empezar de nuevo.")
                 return
             if estado_carrito != "ok":
-                enviar_texto_fn(telefono, "No encuentro un pedido por confirmar. Envíalo desde el catálogo.")
+                enviar_texto_fn(telefono, "No encuentro un pedido por confirmar. Escribe hola para empezar.")
                 return
 
             with session_factory() as db:
                 validadas = revalidar_lineas_fn(db, negocio_id, lineas_carrito)
             if validadas is None:
-                enviar_texto_fn(telefono, "Algunos productos o precios cambiaron. Envía tu pedido de nuevo desde el catálogo para revisar el total actualizado.")
+                enviar_texto_fn(telefono, "Algunos productos o precios cambiaron. Escribe hola y arma tu pedido de nuevo para ver el total actualizado.")
                 return
             lineas_carrito, total_carrito = validadas
 
@@ -110,7 +148,7 @@ def procesar_mensaje_interno(
                 carrito_token=token_boton,
             )
             if motivo == CARRITO_USADO:
-                enviar_texto_fn(telefono, "No encuentro un pedido por confirmar. Envíalo desde el catálogo.")
+                enviar_texto_fn(telefono, "No encuentro un pedido por confirmar. Escribe hola para empezar.")
             elif isinstance(respuesta_pey, dict) and respuesta_pey.get("error_transitorio"):
                 enviar_texto_fn(telefono, "Recibimos tu pedido y estamos verificando tu cobro. No realices ningún pago todavía; te avisaremos en cuanto esté confirmado.")
             elif respuesta_pey is None or pedido_dict is None:
@@ -119,4 +157,4 @@ def procesar_mensaje_interno(
                 avisar_cobro_fn(pedido_dict)
         return
 
-    enviar_texto_fn(telefono, "¡Hola! Para pedir, abre nuestro catálogo, arma tu carrito y envíalo por aquí.")
+    enviar_menu()

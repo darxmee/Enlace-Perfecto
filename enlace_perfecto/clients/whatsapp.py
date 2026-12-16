@@ -16,6 +16,11 @@ def enviar_a_whatsapp(
 ) -> bool:
     """Devuelve True solo si Meta aceptó el mensaje."""
     cuerpo = {**cuerpo, "messaging_product": "whatsapp"}
+    # WhatsApp entrega los celulares de México como 521 + 10 dígitos, pero la
+    # lista de destinatarios autorizados los guarda como 52 + 10 dígitos.
+    telefono = cuerpo.get("to", "")
+    if len(telefono) == 13 and telefono.startswith("521"):
+        cuerpo["to"] = "52" + telefono[3:]
 
     if not token or not phone_number_id:
         logger.warning(
@@ -86,6 +91,37 @@ def enviar_botones(telefono: str, texto: str, botones: list[tuple[str, str]], **
                         {"type": "reply", "reply": {"id": id_boton, "title": titulo[:20]}}
                         for id_boton, titulo in botones
                     ]
+                },
+            },
+        },
+        **config,
+    )
+
+
+def enviar_lista(
+    telefono: str, texto: str, boton: str, filas: list[tuple[str, str, str]], **config
+):
+    """Lista para elegir una opción. Cada fila es (id, título, descripción)."""
+    enviar_a_whatsapp(
+        {
+            "to": telefono,
+            "type": "interactive",
+            "interactive": {
+                "type": "list",
+                "body": {"text": texto},
+                "action": {
+                    "button": boton[:20],
+                    "sections": [{"rows": [
+                        {
+                            "id": id_fila,
+                            "title": titulo[:24],
+                            # Un título cortado se lee completo en la descripción.
+                            "description": (
+                                f"{descripcion} {titulo}" if len(titulo) > 24 else descripcion
+                            )[:72],
+                        }
+                        for id_fila, titulo, descripcion in filas
+                    ]}],
                 },
             },
         },

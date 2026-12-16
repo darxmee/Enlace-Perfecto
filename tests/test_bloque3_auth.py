@@ -190,6 +190,7 @@ class TestBloque3Auth(unittest.TestCase):
         respuesta = pedir(negocio, desde, headers=cabecera)
         self.assertEqual(respuesta.get_json(), {
             "cobrado": 100.0, "pagos": 2, "por_cobrar": 50.0, "pendientes": 1,
+            "simulado": True,
         })
         vacio = self._negocio_con_membresia(dueno)
         self.assertEqual(pedir(vacio, desde, headers=cabecera).get_json()["cobrado"], 0)

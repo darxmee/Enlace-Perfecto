@@ -241,6 +241,10 @@ def enviar_botones(telefono: str, texto: str, botones: list[tuple[str, str]]):
     whatsapp_client.enviar_botones(telefono, texto, botones, **_config_whatsapp())
 
 
+def enviar_lista(telefono: str, texto: str, boton: str, filas: list[tuple[str, str, str]]):
+    whatsapp_client.enviar_lista(telefono, texto, boton, filas, **_config_whatsapp())
+
+
 def enviar_imagen(telefono: str, png: bytes, pie_de_foto: str) -> bool:
     return whatsapp_client.enviar_imagen(
         telefono, png, pie_de_foto, **_config_whatsapp()
@@ -437,6 +441,38 @@ def procesar_mensaje_whatsapp(mensaje: dict, phone_number_id: str | None = None)
     _marcar_evento_whatsapp(id_mensaje, "PROCESADO")
 
 
+def _avisar_cobro_en_chat(pedido_dict: dict):
+    avisar_cobro_al_cliente(pedido_dict)
+    if MODO_SIMULADO:
+        enviar_botones(
+            pedido_dict["telefono"],
+            "Esto es una demostración: no se cobra dinero.",
+            [(f"pagar:{pedido_dict['id']}", "Simular pago")],
+        )
+
+
+def _pagar_simulado(negocio_id: int, telefono: str, pedido_id: int) -> bool:
+    """Paga un pedido propio sin Pey. Solo en modo simulado, prohibido en producción."""
+    if not MODO_SIMULADO:
+        return False
+    with SessionLocal() as db:
+        pedido = db.scalar(
+            select(Pedido).where(
+                Pedido.id == pedido_id,
+                Pedido.negocio_id == negocio_id,
+                Pedido.telefono_cliente == telefono,
+                Pedido.estado == ESTADO_PENDIENTE,
+                Pedido.expira_en > datetime.now(timezone.utc),
+            )
+        )
+    if pedido is None:
+        return False
+    pagado, _ = marcar_como_pagado(
+        pedido.num_ref, pedido.importe, transaction_id=f"demo-{pedido.id}"
+    )
+    return pagado
+
+
 def _procesar_mensaje_whatsapp_interno(mensaje: dict, phone_number_id: str | None = None):
     return whatsapp_service.procesar_mensaje_interno(
         mensaje,
@@ -449,9 +485,15 @@ def _procesar_mensaje_whatsapp_interno(mensaje: dict, phone_number_id: str | Non
         cancelar_carrito_fn=lambda nid, tel, token: _cancelar_carrito(nid, tel, token),
         revalidar_lineas_fn=lambda db, nid, lineas: _revalidar_lineas_carrito(db, nid, lineas),
         crear_orden_fn=lambda **kwargs: crear_orden_y_cobrar(**kwargs),
-        avisar_cobro_fn=lambda pedido_dict: avisar_cobro_al_cliente(pedido_dict),
+        avisar_cobro_fn=_avisar_cobro_en_chat,
         enviar_texto_fn=lambda tel, msg: enviar_texto(tel, msg),
         enviar_botones_fn=lambda tel, txt, bots: enviar_botones(tel, txt, bots),
+        enviar_lista_fn=lambda tel, txt, boton, filas: enviar_lista(tel, txt, boton, filas),
+        productos_menu_fn=lambda nid: carrito_service.productos_para_menu(SessionLocal, nid),
+        sumar_al_carrito_fn=lambda nid, tel, pid: carrito_service.sumar_al_carrito(
+            SessionLocal, nid, tel, pid, max_cantidad=MAX_CANTIDAD_POR_ITEM
+        ),
+        pagar_simulado_fn=_pagar_simulado,
         texto_resumen_fn=texto_resumen,
         max_items=MAX_ITEMS_POR_PEDIDO,
     )
@@ -715,7 +757,8 @@ def api_resumen(negocio_id: int):
     if desde is None or desde.tzinfo is None:
         return jsonify(error="desde debe ser una fecha ISO con zona horaria"), 400
     with SessionLocal() as db:
-        return jsonify(pedidos_service.resumen_de_cobros(db, negocio_id, desde)), 200
+        resumen = pedidos_service.resumen_de_cobros(db, negocio_id, desde)
+    return jsonify(**resumen, simulado=MODO_SIMULADO), 200
 
 
 @app.errorhandler(negocio_service.DatoInvalido)
