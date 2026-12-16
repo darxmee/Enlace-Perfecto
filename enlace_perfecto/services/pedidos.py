@@ -415,8 +415,13 @@ def _guardar_en_revision(
     return True
 
 
-def resumen_de_cobros(db, negocio_id: int, desde: datetime) -> dict:
-    """Pagos confirmados a partir de `desde` y cobros todavía vigentes."""
+def resumen_de_cobros(
+    db, negocio_id: int, desde: datetime, dias: list[datetime] | None = None
+) -> dict:
+    """Pagos confirmados a partir de `desde` y cobros todavía vigentes.
+
+    `dias` son los inicios de cada día, en orden: cada uno llega hasta el siguiente.
+    """
     pagado = Pedido.pagado_en >= desde
     pendiente = and_(
         Pedido.estado == ESTADO_PENDIENTE, Pedido.expira_en > datetime.now(timezone.utc)
@@ -434,6 +439,53 @@ def resumen_de_cobros(db, negocio_id: int, desde: datetime) -> dict:
         "pagos": pagos,
         "por_cobrar": float(por_cobrar),
         "pendientes": pendientes,
+        "por_dia": _cobrado_por_dia(db, negocio_id, dias) if dias else [],
+    }
+
+
+def _cobrado_por_dia(db, negocio_id: int, dias: list[datetime]) -> list[dict]:
+    columnas = []
+    for i, inicio in enumerate(dias):
+        del_dia = Pedido.pagado_en >= inicio
+        if i + 1 < len(dias):
+            del_dia = and_(del_dia, Pedido.pagado_en < dias[i + 1])
+        columnas += [
+            func.coalesce(func.sum(Pedido.importe).filter(del_dia), 0),
+            func.count().filter(del_dia),
+        ]
+    fila = db.execute(
+        select(*columnas).where(
+            Pedido.negocio_id == negocio_id, Pedido.pagado_en >= dias[0]
+        )
+    ).one()
+    return [
+        {"cobrado": float(fila[i]), "pagos": fila[i + 1]} for i in range(0, len(fila), 2)
+    ]
+
+
+def detalle_de_pedido(db, pedido: Pedido) -> dict:
+    """Lo que se pidió y la hora de cada cambio de estado."""
+    lineas = db.execute(
+        select(Producto.nombre, PedidoItem.cantidad, PedidoItem.precio_unitario)
+        .join(Producto, Producto.id == PedidoItem.producto_id)
+        .where(PedidoItem.pedido_id == pedido.id)
+        .order_by(PedidoItem.id)
+    )
+    # Un evento sin cambio de estado es una nota interna.
+    pasos = db.execute(
+        select(PedidoEvento.estado_nuevo, PedidoEvento.creado_en)
+        .where(
+            PedidoEvento.pedido_id == pedido.id,
+            PedidoEvento.estado_anterior.is_distinct_from(PedidoEvento.estado_nuevo),
+        )
+        .order_by(PedidoEvento.id)
+    )
+    return {
+        "lineas": [
+            {"nombre": nombre, "cantidad": cantidad, "subtotal": float(precio * cantidad)}
+            for nombre, cantidad, precio in lineas
+        ],
+        "pasos": [{"estado": estado, "fecha": fecha.isoformat()} for estado, fecha in pasos],
     }
 
 

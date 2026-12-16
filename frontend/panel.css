@@ -24,6 +24,20 @@
   letter-spacing: -0.035em;
 }
 
+.acceso-muestra {
+  max-width: 440px;
+  margin-top: 36px;
+  color: var(--niebla);
+}
+
+.acceso-muestra > p {
+  margin-bottom: 10px;
+}
+
+.acceso-muestra .lista {
+  color: var(--tinta);
+}
+
 .acceso-tutorial {
   color: #fff;
   font-weight: 550;
@@ -241,6 +255,75 @@ form .btn + .btn {
   color: var(--niebla);
 }
 
+/* Una barra por día; solo el mejor día lleva su monto, los demás al señalarlos. */
+.ventas {
+  flex: 0 1 330px;
+  margin: 0 0 0 auto;
+  color: var(--niebla);
+}
+
+.ventas ol {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ventas li {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.ventas-columna {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  height: 104px;
+  padding-top: 20px;
+  border-bottom: 1px solid #4fa37f;
+}
+
+.ventas-barra {
+  flex-shrink: 0;
+  width: 24px;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: #4fa37f;
+}
+
+.ventas .hoy {
+  color: #fff;
+  font-weight: 650;
+}
+
+.ventas .hoy .ventas-barra {
+  background: #fff;
+}
+
+.ventas-valor {
+  height: 20px;
+  margin-top: -20px;
+  color: #fff;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.ventas .mayor .ventas-valor,
+.ventas li:is(:hover, :focus) .ventas-valor {
+  opacity: 1;
+}
+
+.ventas ol:has(li:is(:hover, :focus)) .mayor:not(:hover, :focus) .ventas-valor {
+  opacity: 0;
+}
+
 .saldo-pendiente {
   display: grid;
   min-width: 190px;
@@ -344,6 +427,36 @@ form .btn + .btn {
   overflow-wrap: anywhere;
 }
 
+/* Toda la fila abre el detalle; los botones de acción quedan encima. */
+.abrible {
+  position: relative;
+}
+
+.abrible:hover {
+  background: #f4f8f6;
+}
+
+button.movimiento-titulo {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.movimiento-titulo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.recien-pagado {
+  animation: pago-nuevo 5s ease-out;
+}
+
 .movimiento-dato {
   color: var(--gris);
   font-size: 0.95rem;
@@ -404,6 +517,8 @@ form .btn + .btn {
 }
 
 .movimiento-acciones {
+  position: relative;
+  z-index: 1;
   display: flex;
   gap: 8px;
 }
@@ -487,6 +602,15 @@ form .btn + .btn {
   transform: translateX(-50%);
 }
 
+.mensaje.pago {
+  padding: 16px 24px;
+  background: var(--sol);
+  color: var(--tinta);
+  font-size: 1.1rem;
+  font-weight: 650;
+  box-shadow: 0 10px 30px rgba(2, 26, 18, 0.35);
+}
+
 .mensaje:empty {
   display: none;
 }
@@ -526,6 +650,81 @@ dialog img {
   width: min(280px, 100%);
   margin: 0 auto 12px;
   image-rendering: pixelated;
+}
+
+.detalle {
+  text-align: left;
+}
+
+.detalle-lineas,
+.detalle-pasos {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.detalle-lineas {
+  padding: 14px 0;
+  border-block: 1px solid var(--linea);
+}
+
+.detalle-lineas li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+
+.detalle-pasos li {
+  position: relative;
+  display: grid;
+  padding: 0 0 18px 30px;
+}
+
+.detalle-pasos li:last-child {
+  padding-bottom: 0;
+}
+
+.detalle-pasos li::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 5px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--bosque-claro);
+  border-radius: 50%;
+  background: var(--bosque-claro);
+}
+
+.detalle-pasos li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: -8px;
+  left: 6px;
+  width: 2px;
+  background: var(--linea);
+}
+
+.detalle-pasos span,
+.detalle-pasos .falta {
+  color: var(--gris);
+}
+
+.detalle-pasos .falta strong {
+  font-weight: 500;
+}
+
+.detalle-pasos .falta::before {
+  border-color: var(--borde);
+  background: #fff;
+}
+
+.detalle-pasos .sin-cobro::before {
+  border-color: var(--rojo);
+  background: var(--rojo);
 }
 
 .qr-tiempo {
@@ -580,6 +779,13 @@ dialog .btn {
   }
 }
 
+@keyframes pago-nuevo {
+  0%,
+  40% {
+    background: #ffe2a0;
+  }
+}
+
 @keyframes trazar {
   from {
     stroke-dashoffset: 18;
@@ -601,6 +807,10 @@ dialog .btn {
     max-width: none;
     font-size: 1.7rem;
     letter-spacing: -0.02em;
+  }
+
+  .acceso-muestra {
+    display: none;
   }
 
   .acceso-forma {
@@ -667,6 +877,10 @@ dialog .btn {
 
   .saldo {
     padding: 16px 0 28px;
+  }
+
+  .ventas {
+    flex-basis: 100%;
   }
 
   .saldo-pendiente {

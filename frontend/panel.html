@@ -8,7 +8,7 @@
     <title>Panel del negocio: Enlace-Perfecto</title>
     <link rel="icon" href="/tutorial-assets/marca.svg?v=2" type="image/svg+xml" />
     <link rel="stylesheet" href="/tutorial-assets/base.css?v=6" />
-    <link rel="stylesheet" href="/tutorial-assets/panel.css?v=6" />
+    <link rel="stylesheet" href="/tutorial-assets/panel.css?v=7" />
   </head>
   <body>
     <!-- Acceso -->
@@ -18,7 +18,32 @@
           <img src="/tutorial-assets/marca.svg?v=2" alt="" />
           Enlace-Perfecto
         </a>
-        <p class="acceso-lema">Prepara solo lo que ya está pagado.</p>
+        <div>
+          <p class="acceso-lema">Prepara solo lo que ya está pagado.</p>
+          <div class="acceso-muestra">
+            <p>Así se ven tus pedidos (ejemplo)</p>
+            <div class="lista">
+              <div class="movimiento">
+                <div>
+                  <p class="movimiento-titulo">2 x Taco al pastor</p>
+                  <p class="movimiento-dato">Ya puedes prepararlo</p>
+                </div>
+                <div class="movimiento-monto">
+                  <strong>$50.00</strong><span class="estado estado-pagado">Pagado</span>
+                </div>
+              </div>
+              <div class="movimiento">
+                <div>
+                  <p class="movimiento-titulo">1 x Agua de jamaica</p>
+                  <p class="movimiento-dato">Todavía no lo prepares</p>
+                </div>
+                <div class="movimiento-monto">
+                  <strong>$25.00</strong><span class="estado estado-pendiente">Esperando pago</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
         <a class="acceso-tutorial" href="/tutorial">Ver cómo funciona</a>
       </section>
 
@@ -123,6 +148,10 @@
                 <p id="cobradoHoy" class="saldo-monto">$0.00</p>
                 <p id="pagosHoy" class="saldo-detalle"></p>
               </div>
+              <figure id="ventas" class="ventas" hidden>
+                <figcaption>Cobrado en los últimos 7 días</figcaption>
+                <ol id="ventasDias"></ol>
+              </figure>
               <a class="saldo-pendiente" href="#cobros" data-ir-filtro="PENDIENTE">
                 <span>Por cobrar</span>
                 <strong id="porCobrar">$0.00</strong>
@@ -252,6 +281,16 @@
 
     <p id="mensaje" class="mensaje" role="status"></p>
 
+    <dialog id="pedidoDialog" class="detalle" aria-labelledby="pedidoTitulo">
+      <h2 id="pedidoTitulo"></h2>
+      <p id="pedidoMonto" class="qr-monto"></p>
+      <p id="pedidoTelefono" class="ayuda"></p>
+      <ul id="pedidoLineas" class="detalle-lineas"></ul>
+      <ol id="pedidoPasos" class="detalle-pasos"></ol>
+      <p id="pedidoError" class="error" role="alert" hidden></p>
+      <button id="pedidoCerrar" class="btn secondary" type="button">Cerrar</button>
+    </dialog>
+
     <dialog id="qrDialog" aria-labelledby="qrTitulo">
       <h2 id="qrTitulo"></h2>
       <p id="qrMonto" class="qr-monto"></p>
@@ -264,6 +303,6 @@
       <button id="qrCerrar" class="btn secondary" type="button">Cerrar</button>
     </dialog>
 
-    <script src="/tutorial-assets/panel.js?v=9"></script>
+    <script src="/tutorial-assets/panel.js?v=10"></script>
   </body>
 </html>

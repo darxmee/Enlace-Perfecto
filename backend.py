@@ -751,13 +751,18 @@ def api_resumen(negocio_id: int):
         return jsonify(error="Sin acceso a este negocio"), 403
     # El navegador manda el inicio de su día: el servidor no conoce su zona horaria.
     try:
-        desde = datetime.fromisoformat(request.args.get("desde", ""))
+        desde, *dias = [
+            datetime.fromisoformat(fecha)
+            for fecha in (request.args.get("desde", ""), *request.args.getlist("dia"))
+        ]
     except ValueError:
-        desde = None
-    if desde is None or desde.tzinfo is None:
-        return jsonify(error="desde debe ser una fecha ISO con zona horaria"), 400
+        desde, dias = None, []
+    if desde is None or any(fecha.tzinfo is None for fecha in (desde, *dias)):
+        return jsonify(error="desde y dia deben ser fechas ISO con zona horaria"), 400
+    if len(dias) > 7 or dias != sorted(dias):
+        return jsonify(error="dia acepta hasta 7 fechas en orden"), 400
     with SessionLocal() as db:
-        resumen = pedidos_service.resumen_de_cobros(db, negocio_id, desde)
+        resumen = pedidos_service.resumen_de_cobros(db, negocio_id, desde, dias)
     return jsonify(**resumen, simulado=MODO_SIMULADO), 200
 
 
@@ -821,6 +826,16 @@ def api_editar_producto(negocio_id: int, producto_id: int):
     if producto is None:
         return jsonify(error="Producto no encontrado"), 404
     return jsonify(producto), 200
+
+
+@app.route("/api/pedidos/<int(max=2147483647):pedido_id>", methods=["GET"])
+@requiere_auth
+def api_detalle_pedido(pedido_id: int):
+    with SessionLocal() as db:
+        pedido = db.get(Pedido, pedido_id)
+        if pedido is None or pedido.negocio_id not in g.negocio_ids:
+            return jsonify(error="Pedido no encontrado"), 404
+        return jsonify(pedidos_service.detalle_de_pedido(db, pedido)), 200
 
 
 @app.route("/api/pedidos/<int(max=2147483647):pedido_id>/qr", methods=["GET"])

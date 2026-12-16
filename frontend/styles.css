@@ -4,8 +4,117 @@
   padding: 56px 0 72px;
 }
 
+.portada > .ancho {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: center;
+  gap: 56px;
+}
+
+/* El chat se arma solo una vez, en el orden en que pasa. */
+.telefono {
+  overflow: hidden;
+  border: 8px solid var(--tinta);
+  border-radius: 34px;
+  background: var(--papel);
+  color: var(--tinta);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+.portada .telefono p {
+  max-width: none;
+  color: inherit;
+  font-size: inherit;
+}
+
+.portada .telefono .telefono-negocio {
+  margin: 0;
+  padding: 14px 18px;
+  background: var(--bosque-claro);
+  color: #fff;
+  font-weight: 650;
+}
+
+.telefono-chat {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 16px 12px 20px;
+}
+
+.portada .telefono .burbuja {
+  max-width: 85%;
+  margin: 0;
+  padding: 9px 13px;
+  border-radius: 14px 14px 14px 4px;
+  background: #fff;
+  animation: llegar 0.35s ease-out backwards;
+}
+
+.portada .telefono .cliente {
+  justify-self: end;
+  border-radius: 14px 14px 4px 14px;
+  background: #b5ebcc;
+}
+
+.portada .telefono .pagado {
+  background: var(--sol);
+  font-weight: 600;
+}
+
+.burbuja-boton {
+  display: block;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--linea);
+  color: var(--bosque-claro);
+  font-weight: 600;
+  text-align: center;
+}
+
+.burbuja img {
+  display: block;
+  width: 124px;
+  margin: 2px 0 6px;
+}
+
+.burbuja:nth-child(1) {
+  animation-delay: 0.3s;
+}
+
+.burbuja:nth-child(2) {
+  animation-delay: 0.9s;
+}
+
+.burbuja:nth-child(3) {
+  animation-delay: 1.7s;
+}
+
+.burbuja:nth-child(4) {
+  animation-delay: 2.3s;
+}
+
+.burbuja:nth-child(5) {
+  animation-delay: 3.3s;
+}
+
+@keyframes llegar {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portada .telefono .burbuja {
+    animation: none;
+  }
+}
+
 .portada h1 {
-  font-size: clamp(2.4rem, 6vw, 4.6rem);
+  font-size: clamp(2.4rem, 5.2vw, 4rem);
   line-height: 1.02;
   letter-spacing: -0.035em;
 }
@@ -202,6 +311,16 @@
 @media (max-width: 820px) {
   .portada {
     padding: 32px 0 48px;
+  }
+
+  .portada > .ancho {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  .telefono {
+    width: min(320px, 100%);
+    margin-inline: auto;
   }
 
   .paso {
