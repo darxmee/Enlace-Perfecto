@@ -76,6 +76,7 @@ class TestDemoBD(unittest.TestCase):
             (backend, "MODO_SIMULADO", True),
             (backend, "PEY_WEBHOOK_SECRET", SECRETO),
             (backend, "enviar_texto", lambda tel, msg: self.textos.append(tel)),
+            (backend, "enviar_imagen", lambda tel, png, pie: False),
             (demo.requests, "post", enviar),
         ):
             parche = mock.patch.object(objeto, nombre, valor)

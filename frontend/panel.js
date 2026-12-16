@@ -481,12 +481,20 @@ function terminarQr(pagado) {
 
 // El QR abierto sigue a su pedido: celebra el pago o avisa que ya no sirve.
 function revisarQr() {
-  if (!els.qrDialog.open || els.qrCobro.hidden) return;
+  if (!els.qrDialog.open) return;
   const pedido = estado.pedidos.find((p) => p.id === estado.qrPedidoId);
+  if (els.qrCobro.hidden) {
+    // Un pago hecho justo antes de vencer puede confirmarse después.
+    const vencido = els.qrFinal.classList.contains("vencido");
+    if (vencido && pedido && COBRADOS.includes(pedido.estado)) terminarQr(true);
+    return;
+  }
   // Los pendientes siempre se consultan: si ya no está, dejó de poder cobrarse.
   if (!pedido) return terminarQr(false);
-  if (pedido.estado === "PENDIENTE") els.qrTiempo.textContent = textoTiempo(pedido);
-  else terminarQr(COBRADOS.includes(pedido.estado));
+  // Al llegar a cero se quita aunque no haya conexión para confirmarlo.
+  if (pedido.estado === "PENDIENTE" && tiempoRestante(pedido)) {
+    els.qrTiempo.textContent = textoTiempo(pedido);
+  } else terminarQr(COBRADOS.includes(pedido.estado));
 }
 
 /* Configuración */
