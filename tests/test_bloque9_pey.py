@@ -73,6 +73,25 @@ class TestContratoPey(unittest.TestCase):
         self.assertEqual(leer_datos_del_pago({"amount": 0}, {})[1], 0)
 
 
+class TestNumeroDeMexico(unittest.TestCase):
+    def test_envia_sin_el_1_que_agrega_whatsapp(self):
+        casos = {
+            "5215512345678": "525512345678",
+            "525512345678": "525512345678",
+            "16315551181": "16315551181",
+            "521551234567": "521551234567",
+        }
+        for recibido, esperado in casos.items():
+            with self.subTest(recibido=recibido), mock.patch.object(
+                whatsapp.requests, "post"
+            ) as post:
+                post.return_value.status_code = 200
+                whatsapp.enviar_texto(
+                    recibido, "x", token="t", phone_number_id="1", api_version="v26.0"
+                )
+                self.assertEqual(post.call_args.kwargs["json"]["to"], esperado)
+
+
 class TestEnviarLista(unittest.TestCase):
     def test_respeta_los_limites_de_meta(self):
         largo = "Torta de milanesa con todo y aguacate"

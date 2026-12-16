@@ -16,6 +16,11 @@ def enviar_a_whatsapp(
 ) -> bool:
     """Devuelve True solo si Meta aceptó el mensaje."""
     cuerpo = {**cuerpo, "messaging_product": "whatsapp"}
+    # WhatsApp entrega los celulares de México como 521 + 10 dígitos, pero la
+    # lista de destinatarios autorizados los guarda como 52 + 10 dígitos.
+    telefono = cuerpo.get("to", "")
+    if len(telefono) == 13 and telefono.startswith("521"):
+        cuerpo["to"] = "52" + telefono[3:]
 
     if not token or not phone_number_id:
         logger.warning(
