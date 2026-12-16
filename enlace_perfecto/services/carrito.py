@@ -16,6 +16,7 @@ from sqlalchemy import select
 from ..models import CarritoPendiente, Producto
 
 # shortcut: una lista de WhatsApp admite 10 filas, paginar si un negocio vende más.
+# También es lo máximo que se elige de una vez; para pedir más se agrega otra vez.
 MAX_FILAS_MENU = 10
 
 
@@ -142,10 +143,27 @@ def productos_para_menu(session_factory, negocio_id: int) -> list[tuple[int, str
         return [(p.id, p.nombre, p.precio) for p in productos]
 
 
+def producto_disponible(session_factory, negocio_id: int, producto_id: int) -> Producto | None:
+    with session_factory() as db:
+        return db.scalar(
+            select(Producto).where(
+                Producto.id == producto_id,
+                Producto.negocio_id == negocio_id,
+                Producto.activo.is_(True),
+            )
+        )
+
+
 def sumar_al_carrito(
-    session_factory, negocio_id: int, telefono: str, producto_id: int, *, max_cantidad: int
+    session_factory,
+    negocio_id: int,
+    telefono: str,
+    producto_id: int,
+    cantidad: int,
+    *,
+    max_cantidad: int,
 ):
-    """Líneas y total del carrito vigente más una unidad del producto, sin guardarlo.
+    """Líneas y total del carrito vigente más `cantidad` del producto, sin guardarlo.
 
     Usa los precios actuales. Devuelve None si el producto no está disponible.
     """
@@ -155,7 +173,7 @@ def sumar_al_carrito(
         if carrito is not None and carrito.expira_en > datetime.now(timezone.utc):
             for linea in leer_lineas_carrito(carrito.lineas_json) or []:
                 cantidades[linea["producto_id"]] = linea["cantidad"]
-        cantidades[producto_id] = min(cantidades.get(producto_id, 0) + 1, max_cantidad)
+        cantidades[producto_id] = min(cantidades.get(producto_id, 0) + cantidad, max_cantidad)
         productos = {
             p.id: p
             for p in db.scalars(

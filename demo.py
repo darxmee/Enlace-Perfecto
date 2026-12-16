@@ -3,6 +3,7 @@
     python demo.py pedido             crea un pedido con los productos activos
     python demo.py pago               simula el aviso de Pey para el último pendiente
     python demo.py pago --monto 1     simula un pago que no cuadra
+    python demo.py reiniciar          borra los pedidos y deja ventas de ejemplo
 
 El pago simulado se firma y pasa por el mismo webhook que los avisos de Pey.
 """
@@ -12,18 +13,38 @@ import json
 import os
 import secrets
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
-from sqlalchemy import select
+from sqlalchemy import delete, func, or_, select
 from standardwebhooks import Webhook
 from standardwebhooks.webhooks import EmptyWebhookSecretError
 
 import backend
-from enlace_perfecto.models import Negocio, Pedido, Producto
+from enlace_perfecto.models import (
+    CarritoPendiente,
+    Negocio,
+    PagoEnRevision,
+    Pedido,
+    PedidoEvento,
+    PedidoItem,
+    Producto,
+    Transaccion,
+)
 
 # No es un número válido: evita escribirle a una persona real por accidente.
 TELEFONO_DEMO = "5210000000000"
+
+# Ventas de ejemplo por día, de hace 6 días a hoy. Cada una: piezas por producto.
+VENTAS_EJEMPLO = (
+    ((3, 1), (2, 2)),
+    ((4, 2), (1, 1, 1), (2, 1)),
+    ((2, 2), (3, 0, 1)),
+    ((5, 3), (2, 0, 2), (3, 1), (1, 1)),
+    ((6, 4, 1), (4, 2), (2, 2, 1), (3, 3)),
+    ((3, 2), (2, 1, 1), (1, 1)),
+    ((2, 1), (3, 2), (1, 1, 1)),
+)
 
 
 class ErrorDemo(Exception):
@@ -135,6 +156,91 @@ def simular_pago(args) -> None:
         print(f"El pago no cuadra y quedó en revisión. El pedido {pedido.folio} sigue {estado}.")
 
 
+def reiniciar(args) -> None:
+    if not backend.MODO_SIMULADO:
+        raise ErrorDemo("Para reiniciar la demo, usa MODO_SIMULADO=true.")
+    with backend.SessionLocal() as db:
+        negocio = _elegir_negocio(db, args.negocio)
+        propios = Pedido.negocio_id == negocio.id
+        if db.scalar(
+            select(Pedido.id)
+            .where(
+                propios,
+                or_(
+                    Pedido.pey_respuesta_json.is_(None),
+                    Pedido.pey_respuesta_json.not_like('%"simulado": true%'),
+                ),
+            )
+            .limit(1)
+        ):
+            raise ErrorDemo(f"{negocio.nombre} puede tener cobros reales: no borré nada.")
+        productos = db.scalars(
+            select(Producto)
+            .where(Producto.negocio_id == negocio.id, Producto.activo.is_(True))
+            .order_by(Producto.precio)
+            .limit(3)
+        ).all()
+        if not productos:
+            raise ErrorDemo("El negocio no tiene productos activos. Agrégalos en /panel.")
+        cuantos = db.scalar(select(func.count()).select_from(Pedido).where(propios))
+        if not args.confirmar:
+            raise ErrorDemo(
+                f"Se borrarán {cuantos} pedidos de {negocio.nombre}. "
+                "Si estás de acuerdo, repite el comando con --confirmar."
+            )
+
+        ids = select(Pedido.id).where(propios)
+        db.execute(delete(PagoEnRevision).where(or_(
+            PagoEnRevision.negocio_id == negocio.id, PagoEnRevision.pedido_id.in_(ids)
+        )))
+        db.execute(delete(Transaccion).where(Transaccion.pedido_id.in_(ids)))
+        db.execute(delete(CarritoPendiente).where(CarritoPendiente.negocio_id == negocio.id))
+        db.execute(delete(Pedido).where(propios))
+
+        ahora = datetime.now(timezone.utc)
+        for i, ventas in enumerate(VENTAS_EJEMPLO):
+            for j, piezas in enumerate(ventas):
+                creado = ahora - timedelta(days=6 - i, minutes=25 * (len(ventas) - j))
+                _venta_de_ejemplo(db, negocio.id, productos, piezas, creado)
+        db.commit()
+    print(f"Listo: {negocio.nombre} quedó solo con ventas de ejemplo de 7 días.")
+
+
+def _venta_de_ejemplo(db, negocio_id, productos, piezas, creado) -> None:
+    folio, num_ref = backend._generar_folio_y_ref(db, negocio_id)
+    # Con menos de 3 productos, las piezas sobrantes no se venden.
+    lineas = [(p, n) for p, n in zip(productos, piezas) if n]
+    pedido = Pedido(
+        negocio_id=negocio_id,
+        folio=folio,
+        num_ref=num_ref,
+        telefono_cliente=TELEFONO_DEMO,
+        importe=sum(p.precio * n for p, n in lineas),
+        estado=backend.ESTADO_ENTREGADO,
+        creado_en=creado,
+        expira_en=creado + timedelta(seconds=backend.VIGENCIA_SEGUNDOS),
+        pagado_en=creado + timedelta(minutes=1),
+        pey_respuesta_json=json.dumps({"simulado": True}),
+    )
+    db.add(pedido)
+    db.flush()
+    db.add_all(
+        PedidoItem(pedido_id=pedido.id, producto_id=p.id, cantidad=n, precio_unitario=p.precio)
+        for p, n in lineas
+    )
+    anterior = None
+    for estado, minutos in (
+        (backend.ESTADO_PENDIENTE, 0), (backend.ESTADO_PAGADO, 1),
+        (backend.ESTADO_LISTO, 12), (backend.ESTADO_ENTREGADO, 18),
+    ):
+        db.add(PedidoEvento(
+            pedido_id=pedido.id, estado_anterior=anterior, estado_nuevo=estado,
+            detalle="Venta de ejemplo", creado_en=creado + timedelta(minutes=minutos),
+        ))
+        db.flush()
+        anterior = estado
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pedidos y pagos de demostración.")
     acciones = parser.add_subparsers(required=True)
@@ -145,7 +251,10 @@ def main(argv: list[str] | None = None) -> int:
     pago.add_argument("--monto", type=float, help="monto distinto al del pedido")
     pago.add_argument("--ref", help="referencia distinta a la del pedido")
     pago.set_defaults(accion=simular_pago)
-    for comando in (pedido, pago):
+    limpiar = acciones.add_parser("reiniciar", help="borra los pedidos y deja ventas de ejemplo")
+    limpiar.add_argument("--confirmar", action="store_true", help="borra sin preguntar")
+    limpiar.set_defaults(accion=reiniciar)
+    for comando in (pedido, pago, limpiar):
         comando.add_argument("--negocio", type=int, metavar="ID")
     args = parser.parse_args(argv)
     try:

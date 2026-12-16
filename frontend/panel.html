@@ -221,7 +221,7 @@
                   required
                   placeholder="25.00"
                 />
-                <label for="productoSku">SKU del catálogo de WhatsApp</label>
+                <label for="productoSku">SKU (opcional)</label>
                 <input
                   id="productoSku"
                   type="text"
@@ -229,7 +229,7 @@
                   aria-describedby="skuAyuda"
                 />
                 <p id="skuAyuda" class="ayuda">
-                  Debe ser igual al de tu catálogo para reconocer los pedidos.
+                  Solo lo necesitas si vendes desde un catálogo de WhatsApp: debe ser igual al de allá.
                 </p>
                 <p id="productoError" class="error" role="alert" hidden></p>
                 <button id="productoBtn" class="btn primary" type="submit">Agregar producto</button>
@@ -295,14 +295,14 @@
       <h2 id="qrTitulo"></h2>
       <p id="qrMonto" class="qr-monto"></p>
       <div id="qrCobro">
-        <img id="qrImagen" alt="Código QR CoDi para pagar este pedido" />
-        <p>Escanéalo desde la app de tu banco</p>
+        <img id="qrImagen" alt="Código QR de este pedido" />
+        <p id="qrAyuda"></p>
         <p id="qrTiempo" class="qr-tiempo"></p>
       </div>
       <div id="qrFinal" class="qr-final" role="status"></div>
       <button id="qrCerrar" class="btn secondary" type="button">Cerrar</button>
     </dialog>
 
-    <script src="/tutorial-assets/panel.js?v=10"></script>
+    <script src="/tutorial-assets/panel.js?v=11"></script>
   </body>
 </html>

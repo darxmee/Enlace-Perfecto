@@ -248,6 +248,7 @@ def avisar_cobro_al_cliente(
     pedido_dict: dict,
     *,
     vigencia_segundos: int,
+    simulado: bool,
     enviar_texto_fn,
     enviar_imagen_fn,
 ):
@@ -255,7 +256,11 @@ def avisar_cobro_al_cliente(
     mensaje = (
         f"Pedido *{pedido_dict['folio']}* creado.\n"
         f"Total: ${pedido_dict['total']:.2f} MXN.\n"
-        f"Tienes {minutos} minutos para pagar con CoDi desde tu app bancaria."
+        + (
+            f"Es una demostración: este QR no cobra dinero y vence en {minutos} minutos."
+            if simulado
+            else f"Tienes {minutos} minutos para pagar con CoDi desde tu app bancaria."
+        )
     )
     imagen = pedido_dict.get("qr_imagen")
     if imagen and enviar_imagen_fn(

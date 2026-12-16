@@ -204,13 +204,16 @@ MODO_SIMULADO=true docker compose up -d --build
 docker compose exec app python demo.py pedido          # crea un pedido
 docker compose exec app python demo.py pago            # lo paga
 docker compose exec app python demo.py pago --monto 1  # pago que no cuadra: queda en revisión
+docker compose exec app python demo.py reiniciar       # borra los pedidos y deja ventas de ejemplo
 ```
+
+`reiniciar` pide repetir el comando con `--confirmar`, y no borra nada si el negocio pudo tener cobros reales.
 
 Con Python local usa los mismos comandos sin `docker compose exec app`, con `MODO_SIMULADO=true` y un `PEY_WEBHOOK_SECRET` válido (`whsec_` seguido de base64) en `.env`. El aviso simulado se firma y pasa por el mismo webhook que los de Pey. `demo.py` no corre en producción.
 
 El pedido simulado trae un QR de ejemplo marcado **no cobra**. Para mostrar el cobro, abre **Ver QR** en el panel y corre `demo.py pago`: en unos segundos aparece **Pago recibido**.
 
-Con `WHATSAPP_*` configurado, todo se puede hacer en el chat: el cliente escribe, elige, confirma, recibe el QR de ejemplo y toca **Simular pago**. Ese botón solo existe en modo simulado, y el panel muestra esos pagos como simulados.
+Con `WHATSAPP_*` configurado, todo se puede hacer en el chat: el cliente escribe, elige producto y cantidad, confirma, recibe el QR de ejemplo y toca **Simular pago**. Ese botón solo existe en modo simulado, y el panel muestra esos pagos como simulados.
 
 ### Cobros reales con Pey
 

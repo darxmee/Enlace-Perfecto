@@ -341,6 +341,7 @@ def avisar_cobro_al_cliente(pedido_dict: dict):
     return pedidos_service.avisar_cobro_al_cliente(
         pedido_dict,
         vigencia_segundos=VIGENCIA_SEGUNDOS,
+        simulado=MODO_SIMULADO,
         enviar_texto_fn=enviar_texto,
         enviar_imagen_fn=enviar_imagen,
     )
@@ -446,7 +447,7 @@ def _avisar_cobro_en_chat(pedido_dict: dict):
     if MODO_SIMULADO:
         enviar_botones(
             pedido_dict["telefono"],
-            "Esto es una demostración: no se cobra dinero.",
+            "Toca el botón para simular el pago.",
             [(f"pagar:{pedido_dict['id']}", "Simular pago")],
         )
 
@@ -490,8 +491,11 @@ def _procesar_mensaje_whatsapp_interno(mensaje: dict, phone_number_id: str | Non
         enviar_botones_fn=lambda tel, txt, bots: enviar_botones(tel, txt, bots),
         enviar_lista_fn=lambda tel, txt, boton, filas: enviar_lista(tel, txt, boton, filas),
         productos_menu_fn=lambda nid: carrito_service.productos_para_menu(SessionLocal, nid),
-        sumar_al_carrito_fn=lambda nid, tel, pid: carrito_service.sumar_al_carrito(
-            SessionLocal, nid, tel, pid, max_cantidad=MAX_CANTIDAD_POR_ITEM
+        producto_disponible_fn=lambda nid, pid: carrito_service.producto_disponible(
+            SessionLocal, nid, pid
+        ),
+        sumar_al_carrito_fn=lambda nid, tel, pid, n: carrito_service.sumar_al_carrito(
+            SessionLocal, nid, tel, pid, n, max_cantidad=MAX_CANTIDAD_POR_ITEM
         ),
         pagar_simulado_fn=_pagar_simulado,
         texto_resumen_fn=texto_resumen,

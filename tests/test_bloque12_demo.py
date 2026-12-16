@@ -13,6 +13,7 @@ import backend
 import demo
 from enlace_perfecto.database import Base
 from enlace_perfecto.models import Negocio, PagoEnRevision, Pedido, Producto
+from enlace_perfecto.services import pedidos as pedidos_service
 
 SECRETO = "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
@@ -31,15 +32,16 @@ class TestGuardasDemo(unittest.TestCase):
             return demo.main(argv), error.getvalue()
 
     def test_se_niega_en_produccion(self):
-        for accion in ("pedido", "pago"):
+        for accion in ("pedido", "pago", "reiniciar"):
             codigo, error = self._main([accion], ES_PRODUCCION=True, MODO_SIMULADO=True)
             self.assertNotEqual(codigo, 0)
             self.assertIn("producción", error)
 
     def test_pago_exige_simulado(self):
-        codigo, error = self._main(["pago"], ES_PRODUCCION=False, MODO_SIMULADO=False)
-        self.assertNotEqual(codigo, 0)
-        self.assertIn("MODO_SIMULADO", error)
+        for accion in ("pago", "reiniciar"):
+            codigo, error = self._main([accion], ES_PRODUCCION=False, MODO_SIMULADO=False)
+            self.assertNotEqual(codigo, 0)
+            self.assertIn("MODO_SIMULADO", error)
 
 
 @unittest.skipUnless(
@@ -124,6 +126,62 @@ class TestDemoBD(unittest.TestCase):
         self.assertEqual(self._main("pedido", "--telefono", "5215512345678")[0], 0)
         self.assertEqual(self.textos, ["5215512345678"])
         self.assertNotEqual(self._main("pedido", "--telefono", "abc")[0], 0)
+
+    def test_reiniciar_deja_solo_ventas_de_ejemplo(self):
+        uno = self._negocio()
+        dos = self._negocio("Dos")
+        self._main("pedido", "--negocio", str(uno))
+        self._main("pago", "--monto", "1", "--negocio", str(uno))
+        self._main("pedido", "--negocio", str(dos))
+        previo = self._pedido().num_ref
+
+        # Sin confirmar no borra nada.
+        codigo, _, error = self._main("reiniciar", "--negocio", str(uno))
+        self.assertNotEqual(codigo, 0)
+        self.assertIn("--confirmar", error)
+        self.assertEqual(self._pedido().num_ref, previo)
+
+        codigo, _, error = self._main("reiniciar", "--negocio", str(uno), "--confirmar")
+        self.assertEqual(codigo, 0, error)
+        ahora = datetime.now(timezone.utc)
+        with self.Session() as db:
+            pedidos = db.scalars(
+                select(Pedido).where(Pedido.negocio_id == uno).order_by(Pedido.id)
+            ).all()
+            self.assertNotIn(previo, [p.num_ref for p in pedidos])
+            self.assertEqual(pedidos[0].folio, f"EP-{uno}-0001")
+            self.assertIsNone(db.scalar(select(PagoEnRevision)))
+            self.assertEqual(
+                len(db.scalars(select(Pedido).where(Pedido.negocio_id == dos)).all()), 1
+            )
+            pagados = [p.pagado_en for p in pedidos]
+            self.assertEqual(pagados, sorted(pagados))
+            self.assertTrue(all(p.creado_en < p.pagado_en < ahora for p in pedidos))
+            self.assertEqual({(ahora - fecha).days for fecha in pagados}, set(range(7)))
+            detalle = pedidos_service.detalle_de_pedido(db, pedidos[0])
+            self.assertEqual(
+                [p["estado"] for p in detalle["pasos"]],
+                ["PENDIENTE", "PAGADO", "LISTO", "ENTREGADO"],
+            )
+            self.assertEqual(
+                sum(linea["subtotal"] for linea in detalle["lineas"]), float(pedidos[0].importe)
+            )
+        # Se puede repetir y seguir vendiendo después.
+        self.assertEqual(self._main("reiniciar", "--negocio", str(uno), "--confirmar")[0], 0)
+        self.assertEqual(self._main("pedido", "--negocio", str(uno))[0], 0)
+
+    def test_reiniciar_no_borra_cobros_reales(self):
+        self._negocio()
+        for respuesta in (None, '{"id": "qr-real"}'):
+            with self.subTest(respuesta):
+                self._main("pedido")
+                with self.Session() as db:
+                    db.scalar(select(Pedido)).pey_respuesta_json = respuesta
+                    db.commit()
+                codigo, _, error = self._main("reiniciar", "--confirmar")
+                self.assertNotEqual(codigo, 0)
+                self.assertIn("reales", error)
+                self.assertIsNotNone(self._pedido())
 
     def test_monto_distinto_va_a_revision(self):
         self._negocio()

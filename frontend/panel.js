@@ -21,6 +21,7 @@ const estado = {
   recienPagados: new Set(),
   cobradoVisible: 0,
   detalleId: null,
+  simulado: false,
 };
 
 // Elementos del panel por su id: els.loginForm, els.qrDialog, etc.
@@ -417,6 +418,7 @@ function renderVentas(porDia) {
 // Sin `resumen` aún no hay datos: no se muestran ceros que parezcan reales.
 function renderizar(pedidos, pagos, resumen) {
   estado.pedidos = pedidos;
+  estado.simulado = Boolean(resumen && resumen.simulado);
   const porEstado = (nombre) => pedidos.filter((p) => p.estado === nombre);
   const cantidad = (lista) => (lista.length ? String(lista.length) : "");
 
@@ -607,6 +609,9 @@ function abrirQr(pedido, imagen) {
   els.qrTitulo.textContent = `Pedido ${pedido.folio}`;
   els.qrMonto.textContent = dinero(pedido.total);
   els.qrImagen.src = `data:image/png;base64,${imagen}`;
+  els.qrAyuda.textContent = estado.simulado
+    ? "Para pagarlo, toca Simular pago en el chat"
+    : "Escanéalo desde la app de tu banco";
   els.qrTiempo.textContent = textoTiempo(pedido);
   els.qrCobro.hidden = false;
   els.qrFinal.replaceChildren();
