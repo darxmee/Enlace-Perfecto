@@ -3,7 +3,7 @@ const VISTAS_OWNER = ["productos", "ajustes"];
 const COBRADOS = ["PAGADO", "LISTO", "ENTREGADO"];
 const NO_COBRADOS = ["EXPIRADA", "CANCELADA"];
 const RECIENTES = 100;
-const REFRESCO_MS = 10000;
+const REFRESCO_MS = 5000;
 const REFRESCO_QR_MS = 3000;
 
 const estado = {
@@ -18,6 +18,10 @@ const estado = {
   cargando: false,
   ultimaCarga: 0,
   ultimosDatos: "",
+  recienPagados: new Set(),
+  cobradoVisible: 0,
+  detalleId: null,
+  simulado: false,
 };
 
 // Elementos del panel por su id: els.loginForm, els.qrDialog, etc.
@@ -32,6 +36,15 @@ const dinero = (monto) => formatoMoneda.format(monto || 0);
 const etiquetasEstado = {
   PENDIENTE: "Esperando pago",
   PAGADO: "Pagado",
+  LISTO: "Listo para entregar",
+  ENTREGADO: "Entregado",
+  EXPIRADA: "Venció sin pago",
+  CANCELADA: "Cancelado",
+};
+
+const pasosPedido = {
+  PENDIENTE: "Pedido creado",
+  PAGADO: "Pago recibido",
   LISTO: "Listo para entregar",
   ENTREGADO: "Entregado",
   EXPIRADA: "Venció sin pago",
@@ -58,8 +71,9 @@ function mostrarError(elemento, mensaje) {
 }
 
 let temporizadorMensaje = null;
-function avisar(texto) {
+function avisar(texto, esPago = false) {
   clearTimeout(temporizadorMensaje);
+  els.mensaje.classList.toggle("pago", esPago);
   els.mensaje.textContent = texto;
   temporizadorMensaje = setTimeout(() => {
     els.mensaje.textContent = "";
@@ -108,9 +122,18 @@ function mostrarAuth(esRegistro) {
 function mostrarLogin(mensaje) {
   els.loginView.hidden = false;
   els.appView.hidden = true;
-  document.title = "Entrar: Enlace Perfecto";
+  document.title = "Entrar: Enlace-Perfecto";
   mostrarAuth(false);
   mostrarError(els.loginError, mensaje);
+  llenarAccesoDemo();
+}
+
+// Solo una demo local responde con datos; sin ellos, el formulario queda vacío.
+async function llenarAccesoDemo() {
+  const acceso = await api("/auth/demo").catch(() => null);
+  if (!acceso || els.email.value || els.password.value) return;
+  els.email.value = acceso.email;
+  els.password.value = acceso.password;
 }
 
 function mostrarPanel() {
@@ -134,7 +157,9 @@ function limpiarNegocio() {
   estado.turno += 1;
   estado.cargando = false;
   estado.ultimosDatos = "";
+  estado.recienPagados.clear();
   els.qrDialog.close();
+  els.pedidoDialog.close();
   els.mensaje.textContent = "";
   mostrarError(els.panelError, "");
   filtrar("todos");
@@ -170,7 +195,7 @@ function mostrarVista() {
     if (enlace.dataset.nav === vista) enlace.setAttribute("aria-current", "page");
     else enlace.removeAttribute("aria-current");
   });
-  document.title = `${vista[0].toUpperCase()}${vista.slice(1)}: Enlace Perfecto`;
+  document.title = `${vista[0].toUpperCase()}${vista.slice(1)}: Enlace-Perfecto`;
 }
 
 /* Pedidos y cobros */
@@ -262,20 +287,25 @@ function filaPedido(pedido) {
   }
   if (accion) accion.setAttribute("aria-label", `${accion.textContent}, pedido ${pedido.folio}`);
 
+  const titulo = crear(
+    "button",
+    "movimiento-titulo",
+    (pedido.productos || []).join(", ") || "Sin productos"
+  );
+  titulo.type = "button";
+  titulo.setAttribute("aria-haspopup", "dialog");
+  titulo.addEventListener("click", () => abrirDetalle(pedido));
+
   const fila = crear(
     "article",
-    "movimiento",
-    crear(
-      "div",
-      "",
-      crear("p", "movimiento-titulo", (pedido.productos || []).join(", ") || "Sin productos"),
-      detalle
-    ),
+    "movimiento abrible",
+    crear("div", "", titulo, detalle),
     crear("div", "movimiento-monto", crear("strong", "", dinero(pedido.total)), situacion),
     accion && crear("div", "movimiento-acciones", accion)
   );
   fila.classList.toggle("con-accion", Boolean(accion));
   fila.classList.toggle("no-cobrado", NO_COBRADOS.includes(pedido.estado));
+  fila.classList.toggle("recien-pagado", estado.recienPagados.has(pedido.id));
   return fila;
 }
 
@@ -338,13 +368,75 @@ function renderMovimientos() {
   }
 }
 
+// El total sube contando solo cuando entra dinero con el panel ya abierto.
+let cuentaTotal = 0;
+function mostrarCobrado(total) {
+  cancelAnimationFrame(cuentaTotal);
+  const desde = estado.cobradoVisible;
+  estado.cobradoVisible = total;
+  const quieto = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!estado.recienPagados.size || total <= desde || quieto) {
+    els.cobradoHoy.textContent = dinero(total);
+    return;
+  }
+  const inicio = performance.now();
+  const paso = (ahora) => {
+    const avance = Math.min(1, Math.max(0, (ahora - inicio) / 900));
+    els.cobradoHoy.textContent = dinero(desde + (total - desde) * (1 - (1 - avance) ** 3));
+    if (avance < 1) cuentaTotal = requestAnimationFrame(paso);
+  };
+  cuentaTotal = requestAnimationFrame(paso);
+}
+
+function ultimosDias() {
+  const hoy = new Date();
+  return Array.from(
+    { length: 7 },
+    (_, i) => new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 6 + i)
+  );
+}
+
+function renderVentas(porDia) {
+  els.ventas.hidden = !porDia.length;
+  const mayor = Math.max(...porDia.map((dia) => dia.cobrado), 0);
+  const indiceMayor = porDia.findIndex((dia) => mayor && dia.cobrado === mayor);
+  const fechas = ultimosDias();
+  els.ventasDias.replaceChildren(
+    ...porDia.map(({ cobrado }, i) => {
+      const barra = crear("span", "ventas-barra");
+      barra.style.height = `${mayor ? (cobrado / mayor) * 100 : 0}%`;
+      const dia = crear(
+        "li",
+        "",
+        crear("span", "ventas-dia", fechas[i].toLocaleDateString("es-MX", { weekday: "short" })),
+        crear(
+          "span",
+          "ventas-columna",
+          crear("span", "ventas-valor", dinero(cobrado).replace(/\.00$/, "")),
+          barra
+        )
+      );
+      dia.tabIndex = 0;
+      dia.classList.toggle("mayor", i === indiceMayor);
+      dia.classList.toggle("hoy", i === porDia.length - 1);
+      return dia;
+    })
+  );
+}
+
 // Sin `resumen` aún no hay datos: no se muestran ceros que parezcan reales.
 function renderizar(pedidos, pagos, resumen) {
   estado.pedidos = pedidos;
+  estado.simulado = Boolean(resumen && resumen.simulado);
   const porEstado = (nombre) => pedidos.filter((p) => p.estado === nombre);
   const cantidad = (lista) => (lista.length ? String(lista.length) : "");
 
-  els.cobradoHoy.textContent = resumen ? dinero(resumen.cobrado) : "$…";
+  if (resumen) mostrarCobrado(resumen.cobrado);
+  else {
+    cancelAnimationFrame(cuentaTotal);
+    els.cobradoHoy.textContent = "$…";
+  }
+  renderVentas(resumen ? resumen.por_dia : []);
   els.porCobrar.textContent = resumen ? dinero(resumen.por_cobrar) : "$…";
   els.pagosHoy.textContent = !resumen
     ? "Cargando…"
@@ -392,6 +484,24 @@ function filtrar(filtro) {
   );
 }
 
+// Compara con la carga anterior: lo que no estaba cobrado y ahora sí.
+function anunciarPagos(pedidos) {
+  if (!estado.ultimosDatos) return;
+  const yaCobrados = new Set(
+    estado.pedidos.filter((p) => COBRADOS.includes(p.estado)).map((p) => p.id)
+  );
+  const nuevos = pedidos.filter((p) => COBRADOS.includes(p.estado) && !yaCobrados.has(p.id));
+  if (!nuevos.length) return;
+  nuevos.forEach((p) => estado.recienPagados.add(p.id));
+  setTimeout(() => nuevos.forEach((p) => estado.recienPagados.delete(p.id)), 6000);
+  avisar(
+    nuevos.length === 1
+      ? `Pago recibido: ${dinero(nuevos[0].total)} del pedido ${nuevos[0].folio}`
+      : `${nuevos.length} pagos recibidos: ${dinero(nuevos.reduce((suma, p) => suma + p.total, 0))}`,
+    true
+  );
+}
+
 async function cargarPedidos() {
   const negocioId = estado.negocioId;
   if (!negocioId) return;
@@ -399,13 +509,12 @@ async function cargarPedidos() {
   estado.cargando = true;
   estado.ultimaCarga = Date.now();
   try {
-    const inicioDelDia = new Date();
-    inicioDelDia.setHours(0, 0, 0, 0);
+    const dias = ultimosDias().map((dia) => dia.toISOString());
     const [recientes, abiertos, pagos, resumen] = await Promise.all([
       api(`/api/pedidos?negocio_id=${negocioId}&limit=${RECIENTES}`),
       api(`/api/pedidos?negocio_id=${negocioId}&abiertos=1&limit=500`),
       api(`/api/negocios/${negocioId}/pagos-en-revision`),
-      api(`/api/negocios/${negocioId}/resumen?desde=${inicioDelDia.toISOString()}`),
+      api(`/api/negocios/${negocioId}/resumen?desde=${dias[6]}&dia=${dias.join("&dia=")}`),
     ]);
     // Una carga más nueva, otro negocio o el cierre de sesión invalidan esta.
     if (turno !== estado.turno) return;
@@ -422,11 +531,13 @@ async function cargarPedidos() {
       resumen,
     ]);
     if (datos !== estado.ultimosDatos) {
+      anunciarPagos(pedidos);
       estado.ultimosDatos = datos;
       pedidos.forEach((pedido) => {
         pedido.venceEn = Date.now() + pedido.segundos_restantes * 1000;
       });
       renderizar(pedidos, pagos, resumen);
+      if (els.pedidoDialog.open) cargarDetalle();
     }
     mostrarError(els.panelError, "");
     revisarQr();
@@ -446,6 +557,60 @@ async function refrescar() {
   }
 }
 
+/* Detalle del pedido */
+
+function abrirDetalle(pedido) {
+  estado.detalleId = pedido.id;
+  els.pedidoTitulo.textContent = `Pedido ${pedido.folio}`;
+  els.pedidoMonto.textContent = dinero(pedido.total);
+  els.pedidoTelefono.textContent = `Tel. ${pedido.telefono}`;
+  els.pedidoLineas.replaceChildren();
+  els.pedidoPasos.replaceChildren(crear("li", "falta", "Cargando…"));
+  mostrarError(els.pedidoError, "");
+  els.pedidoDialog.showModal();
+  cargarDetalle();
+}
+
+async function cargarDetalle() {
+  const id = estado.detalleId;
+  const vigente = () => els.pedidoDialog.open && id === estado.detalleId;
+  try {
+    const { lineas, pasos } = await api(`/api/pedidos/${id}`);
+    if (!vigente()) return;
+    els.pedidoLineas.replaceChildren(
+      ...lineas.map((linea) =>
+        crear(
+          "li",
+          "",
+          crear("span", "", `${linea.cantidad} x ${linea.nombre}`),
+          crear("span", "", dinero(linea.subtotal))
+        )
+      )
+    );
+    const hechos = pasos.map((paso) => paso.estado);
+    const terminado = hechos.some((nombre) => NO_COBRADOS.includes(nombre));
+    const faltan = terminado ? [] : COBRADOS.filter((nombre) => !hechos.includes(nombre));
+    els.pedidoPasos.replaceChildren(
+      ...pasos.map((paso) =>
+        crear(
+          "li",
+          NO_COBRADOS.includes(paso.estado) ? "sin-cobro" : "",
+          crear("strong", "", pasosPedido[paso.estado] || paso.estado),
+          crear("span", "", `${nombreDia(paso.fecha)}, ${hora(paso.fecha)}`)
+        )
+      ),
+      ...faltan.map((nombre) =>
+        crear("li", "falta", crear("strong", "", pasosPedido[nombre]), crear("span", "", "Pendiente"))
+      )
+    );
+    mostrarError(els.pedidoError, "");
+  } catch (error) {
+    if (!vigente()) return;
+    els.pedidoPasos.replaceChildren();
+    mostrarError(els.pedidoError, error.message);
+  }
+}
+
 /* QR */
 
 function abrirQr(pedido, imagen) {
@@ -453,6 +618,9 @@ function abrirQr(pedido, imagen) {
   els.qrTitulo.textContent = `Pedido ${pedido.folio}`;
   els.qrMonto.textContent = dinero(pedido.total);
   els.qrImagen.src = `data:image/png;base64,${imagen}`;
+  els.qrAyuda.textContent = estado.simulado
+    ? "Para pagarlo, toca Simular pago en el chat"
+    : "Escanéalo desde la app de tu banco";
   els.qrTiempo.textContent = textoTiempo(pedido);
   els.qrCobro.hidden = false;
   els.qrFinal.replaceChildren();
@@ -721,6 +889,7 @@ els.avisoRevision.addEventListener("click", () => {
   renderMovimientos();
 });
 
+els.pedidoCerrar.addEventListener("click", () => els.pedidoDialog.close());
 els.qrCerrar.addEventListener("click", () => els.qrDialog.close());
 els.qrDialog.addEventListener("close", () => {
   estado.qrPedidoId = null;

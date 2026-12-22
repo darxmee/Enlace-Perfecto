@@ -1,10 +1,10 @@
-# ✨ Enlace Perfecto
+# ✨ Enlace-Perfecto
 
 ### *De la conversación al cobro en un paso con un tablero en tiempo real.*
 
 Proyecto del **Cursor Hackathon México 2026**.
 
-Enlace Perfecto conecta el catálogo de **WhatsApp Business** con cobros **QR CoDi** procesados por **Pey**. El cliente pide y paga sin salir de WhatsApp; el negocio gestiona pedidos pagados desde un panel web y solo prepara productos después de que el pago se confirma.
+Enlace-Perfecto conecta el catálogo de **WhatsApp Business** con cobros **QR CoDi** procesados por **Pey**. El cliente pide y paga sin salir de WhatsApp; el negocio gestiona pedidos pagados desde un panel web y solo prepara productos después de que el pago se confirma.
 
 > **Idea clave:** el cliente vive en WhatsApp. La web es para el negocio:
 > aprender cómo funciona, iniciar sesión y operar sus pedidos.
@@ -204,13 +204,16 @@ MODO_SIMULADO=true docker compose up -d --build
 docker compose exec app python demo.py pedido          # crea un pedido
 docker compose exec app python demo.py pago            # lo paga
 docker compose exec app python demo.py pago --monto 1  # pago que no cuadra: queda en revisión
+docker compose exec app python demo.py reiniciar       # borra los pedidos y deja ventas de ejemplo
 ```
+
+`reiniciar` pide repetir el comando con `--confirmar`, y no borra nada si el negocio pudo tener cobros reales.
 
 Con Python local usa los mismos comandos sin `docker compose exec app`, con `MODO_SIMULADO=true` y un `PEY_WEBHOOK_SECRET` válido (`whsec_` seguido de base64) en `.env`. El aviso simulado se firma y pasa por el mismo webhook que los de Pey. `demo.py` no corre en producción.
 
 El pedido simulado trae un QR de ejemplo marcado **no cobra**. Para mostrar el cobro, abre **Ver QR** en el panel y corre `demo.py pago`: en unos segundos aparece **Pago recibido**.
 
-Con `WHATSAPP_*` configurado, todo se puede hacer en el chat: el cliente escribe, elige, confirma, recibe el QR de ejemplo y toca **Simular pago**. Ese botón solo existe en modo simulado, y el panel muestra esos pagos como simulados.
+Con `WHATSAPP_*` configurado, todo se puede hacer en el chat: el cliente escribe, elige producto y cantidad, confirma, recibe el QR de ejemplo y toca **Simular pago**. Ese botón solo existe en modo simulado, y el panel muestra esos pagos como simulados.
 
 ### Cobros reales con Pey
 
@@ -230,7 +233,7 @@ Ver [`/.env.example`](.env.example) para la plantilla completa. Grupos principal
 | Grupo | Variables |
 |---|---|
 | App | `FLASK_ENV`, `AUTH_TOKEN_SECRET`, `LOG_LEVEL`, límites de rate limiting |
-| Pey | `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `PEY_URL_COBRO`, `MODO_SIMULADO`, `VIGENCIA_SEGUNDOS` (mínimo 360 con Pey) |
+| Pey | `PEY_API_KEY`, `PEY_WEBHOOK_SECRET`, `PEY_URL_COBRO`, `MODO_SIMULADO`, `DEMO_EMAIL`, `DEMO_PASSWORD`, `VIGENCIA_SEGUNDOS` (mínimo 360 con Pey) |
 | WhatsApp/Meta | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERSION_API` |
 | Base de datos | `DATABASE_URL` o `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSLMODE`, `DB_ECHO` |
 
@@ -239,6 +242,7 @@ Notas:
 - Nunca subas un `.env` real al repo.
 - En producción (`FLASK_ENV=production`) la BD debe usar `sslmode=require`, `verify-ca` o `verify-full`.
 - `MODO_SIMULADO=true` está prohibido en producción.
+- Con `DEMO_EMAIL` y `DEMO_PASSWORD`, el panel llena el acceso solo. Funciona únicamente en modo simulado y entrando por `localhost` o `127.0.0.1`.
 - `WHATSAPP_VERSION_API` debe revisarse antes de su expiración; hoy está marcada para enero de 2027.
 
 ---
@@ -252,11 +256,13 @@ Notas:
 | `GET /panel` | Panel administrativo del negocio | Público cargar; operar requiere token |
 | `POST /auth/register` | Bootstrap del primer usuario (solo si no hay usuarios) | Rate limited |
 | `POST /auth/login` | Login email/contraseña, devuelve token Bearer | Rate limited |
+| `GET /auth/demo` | Acceso de ejemplo, solo en demo local; si no, 204 | Público |
 | `GET /api/me` | Usuario actual y sus negocios/membresías activas | Bearer |
 | `POST /api/orders` | Crear orden y cobro para un negocio propio | Bearer + membresía |
 | `GET /api/pedidos?negocio_id=&limit=&offset=&abiertos=1` | Listar pedidos del negocio; `abiertos=1` deja solo los que faltan por cobrar o entregar | Bearer + membresía |
+| `GET /api/pedidos/<id>` | Productos del pedido y hora de cada cambio de estado | Bearer + membresía |
 | `GET /api/pedidos/<id>/qr` | Imagen del QR de un pedido por cobrar | Bearer + membresía |
-| `GET /api/negocios/<id>/resumen?desde=` | Cobrado desde esa fecha y monto por cobrar | Bearer + membresía |
+| `GET /api/negocios/<id>/resumen?desde=&dia=` | Cobrado desde esa fecha y monto por cobrar; `dia` se repite, hasta 7 fechas, para ver lo cobrado por día | Bearer + membresía |
 | `GET /api/negocios/<id>/pagos-en-revision` | Últimos 100 pagos que no cuadran | Bearer + membresía |
 | `GET/PUT /api/negocios/<id>/configuracion` | Productos y conexiones del negocio | Bearer + `OWNER` |
 | `POST /api/negocios/<id>/productos` | Crear producto | Bearer + `OWNER` |

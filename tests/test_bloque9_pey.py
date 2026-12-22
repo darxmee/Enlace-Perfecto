@@ -140,6 +140,18 @@ class TestEnvioQr(unittest.TestCase):
     def _respuesta(status, datos=None):
         return SimpleNamespace(status_code=status, json=lambda: datos or {})
 
+    def test_el_qr_simulado_dice_que_no_cobra(self):
+        for simulado, dice, no_dice in (
+            (True, "no cobra", "CoDi"), (False, "pagar con CoDi", "no cobra"),
+        ):
+            with self.subTest(simulado=simulado), mock.patch.object(
+                backend, "MODO_SIMULADO", simulado
+            ), mock.patch.object(backend, "enviar_imagen", return_value=True) as enviar:
+                backend.avisar_cobro_al_cliente(self.PEDIDO)
+                pie = enviar.call_args.args[2]
+                self.assertIn(dice, pie)
+                self.assertNotIn(no_dice, pie)
+
     def test_enviar_imagen_sube_y_usa_id(self):
         subida, envio = self._avisar(
             self.PEDIDO, [self._respuesta(200, {"id": "media-1"}), self._respuesta(200)]

@@ -41,6 +41,9 @@ MODO_SIMULADO = os.getenv("MODO_SIMULADO", "false").lower() == "true"
 ES_PRODUCCION = os.getenv("FLASK_ENV", "development").lower() in {"production", "prod"}
 if MODO_SIMULADO and ES_PRODUCCION:
     raise RuntimeError("MODO_SIMULADO no puede estar activo en producción")
+# Acceso que el panel escribe solo en una demo local.
+DEMO_EMAIL = os.getenv("DEMO_EMAIL", "").strip()
+DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "")
 if ES_PRODUCCION and not AUTH_TOKEN_SECRET:
     raise RuntimeError("AUTH_TOKEN_SECRET o SECRET_KEY es requerido en producción")
 

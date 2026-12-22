@@ -1,5 +1,6 @@
 import re
 import unittest
+from unittest import mock
 
 import backend
 
@@ -32,6 +33,28 @@ class TestFrontendTutorial(unittest.TestCase):
             self.assertIn(f'data-vista="{vista}"', contenido)
             self.assertIn(f'data-nav="{vista}"', contenido)
         self.assertIn('href="/tutorial"', contenido)
+
+    def test_acceso_de_demo_solo_local_y_simulado(self):
+        acceso = {"email": "demo@ejemplo.mx", "password": "clave-demo-1"}
+        for host, cambios, codigo in (
+            ("localhost:5000", {}, 200),
+            ("127.0.0.1:5077", {}, 200),
+            ("demo.ngrok-free.dev", {}, 204),
+            ("localhost.ejemplo.mx", {}, 204),
+            ("localhost", {"MODO_SIMULADO": False}, 204),
+            ("localhost", {"ES_PRODUCCION": True}, 204),
+            ("localhost", {"DEMO_PASSWORD": ""}, 204),
+        ):
+            valores = {
+                "MODO_SIMULADO": True, "ES_PRODUCCION": False,
+                "DEMO_EMAIL": acceso["email"], "DEMO_PASSWORD": acceso["password"], **cambios,
+            }
+            with self.subTest(host=host, **cambios), mock.patch.multiple(
+                backend, create=True, **valores
+            ):
+                respuesta = self.client.get("/auth/demo", headers={"Host": host})
+                self.assertEqual(respuesta.status_code, codigo)
+                self.assertEqual(respuesta.get_json(silent=True), acceso if codigo == 200 else None)
 
     def test_todos_los_recursos_existen(self):
         for ruta in ("/tutorial", "/panel"):

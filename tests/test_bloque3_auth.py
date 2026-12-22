@@ -11,7 +11,9 @@ from werkzeug.security import generate_password_hash
 import backend
 from enlace_perfecto import auth
 from enlace_perfecto.database import Base
-from enlace_perfecto.models import CarritoPendiente, Membresia, Negocio, Pedido, Producto, Usuario
+from enlace_perfecto.models import (
+    CarritoPendiente, Membresia, Negocio, Pedido, PedidoItem, Producto, Usuario,
+)
 
 
 def _ahora():
@@ -190,14 +192,60 @@ class TestBloque3Auth(unittest.TestCase):
         respuesta = pedir(negocio, desde, headers=cabecera)
         self.assertEqual(respuesta.get_json(), {
             "cobrado": 100.0, "pagos": 2, "por_cobrar": 50.0, "pendientes": 1,
-            "simulado": True,
+            "simulado": True, "por_dia": [],
         })
+        cortes = [(hoy - timedelta(hours=h)).isoformat() for h in (49, 25, 1)]
+        por_dia = cliente.get(
+            f"/api/negocios/{negocio}/resumen", headers=cabecera,
+            query_string={"desde": desde, "dia": cortes},
+        ).get_json()["por_dia"]
+        self.assertEqual(por_dia, [
+            {"cobrado": 0.0, "pagos": 0}, {"cobrado": 50.0, "pagos": 1},
+            {"cobrado": 100.0, "pagos": 2},
+        ])
+        for malos in (["ayer"], cortes[::-1], cortes * 3):
+            self.assertEqual(cliente.get(
+                f"/api/negocios/{negocio}/resumen", headers=cabecera,
+                query_string={"desde": desde, "dia": malos},
+            ).status_code, 400)
         vacio = self._negocio_con_membresia(dueno)
         self.assertEqual(pedir(vacio, desde, headers=cabecera).get_json()["cobrado"], 0)
         self.assertEqual(pedir(ajeno, desde, headers=cabecera).status_code, 403)
         self.assertEqual(pedir(negocio, desde).status_code, 401)
         for malo in ("", "ayer", "2026-12-15T00:00:00"):
             self.assertEqual(pedir(negocio, malo, headers=cabecera).status_code, 400)
+
+    def test_detalle_del_pedido(self):
+        dueno = self._usuario("detalle@example.com")
+        negocio = self._negocio_con_membresia(dueno)
+        propio = self._pedido(negocio, folio="D1")
+        ajeno = self._pedido(self._negocio_con_membresia(None), folio="D2")
+        with self.Session() as db:
+            producto = Producto(negocio_id=negocio, nombre="Taco", precio=Decimal("30.00"))
+            db.add(producto)
+            db.flush()
+            # El precio del pedido manda aunque el producto haya cambiado.
+            db.add(PedidoItem(
+                pedido_id=propio, producto_id=producto.id, cantidad=2,
+                precio_unitario=Decimal("25.00"),
+            ))
+            pedido = db.get(Pedido, propio)
+            for anterior, nuevo in (
+                (None, "PENDIENTE"), ("PENDIENTE", "PENDIENTE"), ("PENDIENTE", "PAGADO"),
+            ):
+                backend.registrar_evento_pedido(db, pedido, anterior, nuevo, detalle="interno")
+            db.commit()
+        cliente = backend.app.test_client()
+        cabecera = self._cabecera("detalle@example.com")
+        datos = cliente.get(f"/api/pedidos/{propio}", headers=cabecera).get_json()
+        self.assertEqual(
+            datos["lineas"], [{"nombre": "Taco", "cantidad": 2, "subtotal": 50.0}]
+        )
+        self.assertEqual([p["estado"] for p in datos["pasos"]], ["PENDIENTE", "PAGADO"])
+        self.assertEqual(set(datos["pasos"][0]), {"estado", "fecha"})
+        self.assertEqual(cliente.get(f"/api/pedidos/{ajeno}", headers=cabecera).status_code, 404)
+        self.assertEqual(cliente.get("/api/pedidos/999999", headers=cabecera).status_code, 404)
+        self.assertEqual(cliente.get(f"/api/pedidos/{propio}").status_code, 401)
 
     def test_pedidos_abiertos_no_dependen_de_los_recientes(self):
         dueno = self._usuario("abiertos@example.com")
